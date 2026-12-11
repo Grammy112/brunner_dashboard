@@ -18,7 +18,7 @@
  * Strategie:            strategy: { type: custom:brunner, devices: [...], overview: true, history_hours: 24 }
  */
 
-const VERSION = "1.17.2";
+const VERSION = "1.17.3";
 
 /* ------------------------------------------------------------------ Daten */
 let _cfg = null;
@@ -1121,6 +1121,12 @@ class BrunnerBaseCard extends HTMLElement {
     if (b) BRUNNER_STOPS.forEach(([t, c], i) => { TEMP_STOPS[i][0] = t; TEMP_STOPS[i][1] = [...c]; });
     try {
       const body = this.body();
+      // null = nichts anzuzeigen (z. B. nur nicht angeschlossene Fuehler): Karte ausblenden
+      this.style.display = body === null ? "none" : "";
+      if (body === null) {
+        this.shadowRoot.innerHTML = "";
+        return;
+      }
       this.shadowRoot.innerHTML = `<style>${BASE_CSS}${b ? BRUNNER_LOOK_CSS : ""}${this.css()}</style>${wrap ? `<ha-card>${body}</ha-card>` : body}`;
     } finally {
       if (keep) keep.forEach(([t, c], i) => { TEMP_STOPS[i][0] = t; TEMP_STOPS[i][1] = c; });
@@ -2038,7 +2044,9 @@ class BrunnerOfenCard extends BrunnerBaseCard {
          </g>`
       : "";
     const chip = (role, icon, label, cls = "") =>
-      this.has(role) ? `<span class="chip ${cls}" data-more="${role}"><ha-icon icon="${icon}"></ha-icon>${label} ${esc(this.fmt(role))}</span>` : "";
+      this.num(role) != null ? `<span class="chip ${cls}" data-more="${role}"><ha-icon icon="${icon}"></ha-icon>${label} ${esc(this.fmt(role))}</span>` : "";
+    // Kachelofenkreis nur, wenn die Heizzentrale dafuer einen Waermemengenzaehler hat (sonst immer 0)
+    const ko = ["ko_leistung", "ko_heute"].some((r) => (this.num(r) ?? 0) > 0);
     const counters = [
       ["abbraende", "burns"],
       ["nachlegen", "refills"],
@@ -2068,10 +2076,10 @@ class BrunnerOfenCard extends BrunnerBaseCard {
         </div>
       </div>
       ${
-        counters.length || this.has("ko_leistung")
+        counters.length || (ko && this.has("ko_leistung"))
           ? `<div class="grid2" style="margin-top:12px">
-              ${this.has("ko_leistung") ? `<div class="tile click" data-more="ko_leistung"><div class="l">${esc(this.roleName("ko_leistung"))}</div><div class="x">${esc(this.fmt("ko_leistung"))}</div></div>` : ""}
-              ${this.has("ko_heute") ? `<div class="tile click" data-more="ko_heute"><div class="l">${esc(this.roleName("ko_heute"))}</div><div class="x">${esc(this.fmt("ko_heute"))}</div></div>` : ""}
+              ${ko && this.has("ko_leistung") ? `<div class="tile click" data-more="ko_leistung"><div class="l">${esc(this.roleName("ko_leistung"))}</div><div class="x">${esc(this.fmt("ko_leistung"))}</div></div>` : ""}
+              ${ko && this.has("ko_heute") ? `<div class="tile click" data-more="ko_heute"><div class="l">${esc(this.roleName("ko_heute"))}</div><div class="x">${esc(this.fmt("ko_heute"))}</div></div>` : ""}
               ${counters.map(([r]) => `<div class="tile click" data-more="${r}"><div class="l">${esc(this.roleName(r))}</div><div class="x">${esc(this.fmt(r, 0))}</div></div>`).join("")}
             </div>`
           : ""
@@ -3711,7 +3719,9 @@ class BrunnerWerteCard extends BrunnerBaseCard {
     }
     const sec = this._section();
     const roles = sec ? sec.roles.map((r) => r.key) : Object.keys(this._roleMap());
-    const shown = roles.filter((r) => this.has(r));
+    // nicht angeschlossene Fuehler ("nicht verfuegbar") weglassen; Bedienelemente bleiben
+    const shown = roles.filter((r) => this.has(r) && (this._isWriteRole(r) || !BAD.has(this.st(r)?.state)));
+    if (sec && !shown.length && roles.some((r) => this.has(r)) && !this._config.show_empty) return null;
     const title = sec ? (de ? sec.de : sec.en) : this._dev?.name || "Brunner";
     const rows = shown.map((r) => `<div class="row"><span class="n click" data-more="${esc(r)}">${esc(this.roleName(r))}</span>${this.control(r)}</div>`);
     const readOnly = shown.some((r) => this._isWriteRole(r) && !this.writable(r));

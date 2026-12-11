@@ -81,6 +81,13 @@ in einem Gerät nur Karten mit Werten. Kommen Werte später dazu (oder fallen we
 Seite von selbst um. Im Expertenmodus lassen sich Geräte ohne Werte trotzdem einblenden
 (Strategie: `show_empty: true`).
 
+## Brunner Studio 1.15.2
+
+- Neue Entitätsauswahl: Suchfeld mit Trefferliste statt Eingabefeld mit Vorschlägen. Vorher zeigte der Browser nur
+  Einträge passend zum bereits eingetragenen Wert, also meist nur einen.
+- Die Liste zeigt nur passende Entitäten: Schalter beim Schalter, Stellwerte beim Stellwert, Zahlenwerte bei Tacho,
+  Balken und Thermometer. Mehrere Suchwörter möglich (z. B. „heizkreis 2 vorlauf“).
+
 ## Brunner Studio 1.15.1
 
 - Knopf „Speichern“ im hellen Design wieder sichtbar.

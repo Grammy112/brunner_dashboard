@@ -17,7 +17,7 @@
  * Strategie:            strategy: { type: custom:brunner, devices: [...], overview: true, history_hours: 24 }
  */
 
-const VERSION = "1.15.1";
+const VERSION = "1.15.2";
 
 /* ------------------------------------------------------------------ Daten */
 let _cfg = null;
@@ -4743,6 +4743,15 @@ const STUDIO_CSS = `
   .use { padding:12px 14px; display:flex; flex-direction:column; gap:8px; width:100%; }
   pre { margin:0; background: var(--secondary-background-color); padding:10px; border-radius:8px; font-size:12px; overflow:auto; }
   .err { color: var(--error-color, #db4437); background: var(--card-background-color); padding:2px 8px; border-radius:6px; }
+  .pcur { display:flex; flex-direction:column; gap:2px; padding:8px 10px; border-radius:8px; background: color-mix(in srgb, var(--primary-color) 10%, transparent); }
+  .pick small, .plist small { display:block; font-size:12px; color: var(--secondary-text-color); overflow-wrap:anywhere; font-weight:400; }
+  .pick { display:flex; flex-direction:column; gap:6px; }
+  .plist { max-height:320px; overflow:auto; border:1px solid var(--divider-color); border-radius:8px; }
+  .plist button { display:block; width:100%; text-align:left; border:none; border-bottom:1px solid var(--divider-color); background:none; padding:8px 10px; min-height:44px; }
+  .plist button b { font-weight:500; }
+  .plist button:hover { background: color-mix(in srgb, var(--primary-text-color) 6%, transparent); }
+  .plist button.on { background: color-mix(in srgb, var(--primary-color) 14%, transparent); }
+  .pinfo { font-size:12px; color: var(--secondary-text-color); padding:6px 10px; }
   .two { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:8px; }
 `;
 
@@ -4761,6 +4770,7 @@ class BrunnerStudio extends HTMLElement {
     this.shadowRoot.addEventListener("input", (ev) => this._input(ev, false));
     this.shadowRoot.addEventListener("change", (ev) => this._input(ev, true));
     this.shadowRoot.addEventListener("brunner-design-pick", (ev) => {
+      if (this._sel !== ev.detail.id) this._q = "";
       this._sel = ev.detail.id;
       this._render();
     });
@@ -4949,6 +4959,7 @@ class BrunnerStudio extends HTMLElement {
       this._width = v;
       this._render();
     } else if (a === "add") {
+      this._q = "";
       const id = this._newId();
       this._commit((d) => {
         d.blocks.push(v === "text"
@@ -4958,6 +4969,16 @@ class BrunnerStudio extends HTMLElement {
         const lab = nb.entity && this._autoLabel(nb.entity);
         if (lab) nb.label = lab;
         this._sel = id;
+      });
+    } else if (a === "pick") {
+      this._commit(() => {
+        const b = this._block;
+        if (!b.label || b.label === this._autoLabel(b.entity)) {
+          const lab = this._autoLabel(v);
+          if (lab) b.label = lab;
+          else delete b.label;
+        }
+        b.entity = v;
       });
     } else if (a === "kind") this._commit(() => { this._block.type = v; });
     else if (a === "span") this._commit(() => { this._block.span = Number(v); });
@@ -4991,6 +5012,14 @@ class BrunnerStudio extends HTMLElement {
   /* Eingaben: waehrend des Tippens nur die Vorschau aktualisieren, beim Verlassen des Felds neu aufbauen */
   _input(ev, done) {
     const el = ev.composedPath()[0];
+    // Suche in der Entitaetsliste: nur die Trefferliste neu aufbauen
+    if (el?.dataset && "q" in el.dataset) {
+      if (done) return;
+      this._q = el.value;
+      const box = this.shadowRoot.querySelector(".plist");
+      if (box && this._block) box.innerHTML = this._pickList(this._block);
+      return;
+    }
     const k = el?.dataset?.f;
     if (!k) return;
     const card = el.dataset.scope === "card";
@@ -5037,6 +5066,27 @@ class BrunnerStudio extends HTMLElement {
     return this._err ? "" : this._msg && !this._dirty ? this._msg : this._dirty ? (de ? "Ungespeicherte Änderungen" : "Unsaved changes") : "";
   }
 
+  /* Trefferliste fuer die Entitaet eines Bausteins: passende Arten, alle Suchwoerter muessen vorkommen */
+  _pickList(b) {
+    const de = this._de;
+    const dom = b.type === "switch" ? /^(switch|input_boolean)\./ : b.type === "step" ? /^(number|input_number)\./ : null;
+    const numeric = ["gauge", "bar", "thermo"].includes(b.type);
+    const words = String(this._q || "").toLowerCase().split(/\s+/).filter(Boolean);
+    const all = this._entityOptions().filter(([e]) => {
+      if (dom && !dom.test(e)) return false;
+      if (numeric && Number.isNaN(parseFloat(this._hass.states[e]?.state))) return false;
+      return true;
+    });
+    const hits = all.filter(([e, l]) => { const t = `${l} ${e}`.toLowerCase(); return words.every((w) => t.includes(w)); });
+    const MAX = 80;
+    const fmt = (e) => { const st = this._hass.states[e]; return st ? (this._hass.formatEntityState ? this._hass.formatEntityState(st) : st.state) : ""; };
+    const rows = hits.slice(0, MAX).map(([e, l]) => `<button data-s="pick" data-v="${esc(e)}" class="${e === b.entity ? "on" : ""}"><b>${esc(l)}</b><small>${esc(e)} · ${esc(fmt(e))}</small></button>`).join("");
+    const info = hits.length > MAX
+      ? (de ? `${MAX} von ${hits.length} Treffern – weiter tippen zum Eingrenzen` : `${MAX} of ${hits.length} matches – keep typing`)
+      : (de ? `${hits.length} Treffer` : `${hits.length} matches`);
+    return `<div class="pinfo">${info}</div>${rows || `<div class="pinfo">${de ? "Nichts gefunden." : "Nothing found."}</div>`}`;
+  }
+
   _propsHtml() {
     const de = this._de;
     const b = this._block;
@@ -5049,8 +5099,11 @@ class BrunnerStudio extends HTMLElement {
       html += f("text", "Text", b.text);
       html += `<div><div class="sub">${de ? "Größe" : "Size"}</div><div class="chips">${["s", "m", "l"].map((z) => `<button class="chip ${b.size === z ? "on" : ""}" data-s="size" data-v="${z}">${z.toUpperCase()}</button>`).join("")}</div></div>`;
     } else {
-      html += f("entity", de ? "Entität (Gerät › Wert oder beliebige)" : "Entity (device › value or any)", b.entity, 'list="br-ents" placeholder="sensor.…"');
-      html += `<div class="sub">${s ? `${esc(s.attributes.friendly_name || b.entity)} · ${esc(this._hass.formatEntityState ? this._hass.formatEntityState(s) : s.state)}` : b.entity ? (de ? "Entität nicht gefunden" : "Entity not found") : ""}</div>`;
+      const cur = this._entityOptions().find(([e]) => e === b.entity);
+      html += `<div class="pick"><div class="sub">${de ? "Entität" : "Entity"}</div>
+        <div class="pcur">${b.entity ? `<b>${esc(cur?.[1] || s?.attributes?.friendly_name || b.entity)}</b><small>${esc(b.entity)}${s ? ` · ${esc(this._hass.formatEntityState ? this._hass.formatEntityState(s) : s.state)}` : ` · ${de ? "nicht gefunden" : "not found"}`}</small>` : `<small>${de ? "Noch keine gewählt" : "None selected"}</small>`}</div>
+        <label class="fill">${de ? "Suchen: Name, Gerät oder Entitäts-ID" : "Search: name, device or entity ID"}<input data-q value="${esc(this._q || "")}" placeholder="${de ? "z. B. Puffer, Außen, Heizkreis 2" : "e.g. buffer, outdoor"}"></label>
+        <div class="plist">${this._pickList(b)}</div></div>`;
       html += f("label", de ? "Bezeichnung (leer = Name der Entität)" : "Label (empty = entity name)", b.label);
       html += f("icon", de ? "Symbol (z. B. mdi:fire)" : "Icon (e.g. mdi:fire)", b.icon, 'list="br-icons"');
       if (VALUE_KINDS.includes(b.type)) {
@@ -5105,7 +5158,6 @@ class BrunnerStudio extends HTMLElement {
           </div>
         </div>
       </div>
-      <datalist id="br-ents">${this._entityOptions().map(([e, l]) => `<option value="${esc(e)}">${esc(l)}</option>`).join("")}</datalist>
       <datalist id="br-icons">${icons.map((i) => `<option value="${i}"></option>`).join("")}</datalist>`;
     this._menu = this.shadowRoot.querySelector("ha-menu-button");
     this._menu.hass = this._hass;

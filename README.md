@@ -129,6 +129,18 @@ Seite von selbst um. Im Expertenmodus lassen sich Geräte ohne Werte trotzdem ei
   die Karte „Brunner eigene Karte (Studio)“ bzw. YAML `type: custom:brunner-design-card` mit `design: <ID>`.
 - Alarmglocken, Schalter und Stellwerte funktionieren wie in den fertigen Brunner-Karten.
 
+## Pufferspeicher einrichten: Anzahl, Größe, Anschluss (ab 1.17.0)
+
+Über das Zahnrad im Kopf der Puffer-, Anlagen-, Anlagenbild- und Kessel-Karte (nur für Administratoren) lässt sich die Pufferausstattung auswählen:
+
+- **Anzahl:** 1, 2 oder 3 Pufferspeicher
+- **Größe je Speicher:** Brunner-Systemspeicher 750, 1000, 1500 oder 2000 l, oder eine eigene Größe. Weitere Speicher übernehmen die Größe des Systemspeichers (Brunner: Standardspeicher gleicher Größe), lassen sich aber ändern.
+- **Anschluss:** kommunizierend (Brunner: bis 2 Speicher), Sternschaltung oder Tichelmann (ab 3 Speichern)
+- **Fühler weiterer Speicher (optional):** eigene Temperatursensoren für oben/mitte/unten. Ohne eigene Fühler gelten die Werte des Systemspeichers; der Speicher wird dann gestrichelt gezeichnet.
+- **Ladezustand:** Temperatur für „leer“ und „voll“ (Standard 30 °C und 85 °C)
+
+Die Karten zeigen danach den Wärmeinhalt in kWh (z. B. „61 von 128 kWh“), berechnet aus Volumen und Mitteltemperatur (1,163 Wh je Liter und Kelvin). Die Puffer-Karte zeichnet alle Speicher nebeneinander mit ihren Verbindungen, die übrigen Bilder deuten weitere Speicher hinter dem Hauptspeicher an. Die Einstellung gilt für alle Geräte mit denselben Pufferfühlern und lässt sich im Dialog zurücksetzen.
+
 ## 1.16.2
 
 - Die Darstellung „Brunner-Farben“ wirkt jetzt auch auf die Kessel-Karte (BPH Pelletheizung, Scheitholzkessel). Kessel und Heizkreise sind dort mit Vorlauf- und Rücklaufleitung verbunden, Warmwasser orange/blau, mit laufenden Flusspunkten; Puffer und Kacheln nutzen den Brunner-Verlauf.

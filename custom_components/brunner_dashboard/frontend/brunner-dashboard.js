@@ -18,11 +18,12 @@
  * Strategie:            strategy: { type: custom:brunner, devices: [...], overview: true, history_hours: 24 }
  */
 
-const VERSION = "1.16.2";
+const VERSION = "1.17.0";
 
 /* ------------------------------------------------------------------ Daten */
 let _cfg = null;
 let _cfgAt = 0;
+let DATA_GEN = 0; // erhoeht nach Aenderungen an der Konfiguration (z. B. Pufferspeicher), Karten laden dann neu
 function loadConfig(hass, force = false) {
   if (force || !_cfg || Date.now() - _cfgAt > 30000) {
     _cfgAt = Date.now();
@@ -203,6 +204,10 @@ const CARD_TYPES = {
 
 const BASE_CSS = `
   :host { display:block; --br-red:#c8102e; --br-red-soft:rgba(200,16,46,.12); }
+  .hdr .pgear { margin-left:auto; background:none; border:none; cursor:pointer; color:var(--secondary-text-color); padding:6px; border-radius:50%; display:inline-flex; }
+  .hdr .golink + .pgear { margin-left:4px; }
+  .hdr .pgear:hover { background:var(--br-red-soft); color:var(--br-red); }
+  .tks text { font-size:12px; }
   ha-card { padding:var(--br-pad, 16px); height:100%; box-sizing:border-box; container-type:inline-size; overflow:hidden; }
   /* Breitbild: Bild links, Werte und Bedienung rechts */
   .wide { display:block; }
@@ -475,8 +480,9 @@ class BrunnerBaseCard extends HTMLElement {
 
   async _update() {
     if (!this._hass || !this._config) return;
-    if (!this._data) {
+    if (!this._data || this._dataGen !== DATA_GEN) {
       try {
+        this._dataGen = DATA_GEN;
         this._data = await loadConfig(this._hass);
       } catch (err) {
         this._renderMessage(`Brunner Dashboard: ${esc(err.message || err)}`);
@@ -495,6 +501,7 @@ class BrunnerBaseCard extends HTMLElement {
         return s ? [s.state, s.attributes.unit_of_measurement] : null;
       }),
       ALARMS.ver,
+      this._pufferSig(),
       !!this._hass.user?.is_admin,
       Object.values(roles).flatMap((e) => alarmsFor(e).map((a) => this._hass.states[a.alarm_entity]?.state)),
     ]);
@@ -922,6 +929,12 @@ class BrunnerBaseCard extends HTMLElement {
   }
 
   _act(act, role, value) {
+    if (act === "puffer-setup") {
+      const dlg = document.createElement("brunner-puffer-dialog");
+      document.body.appendChild(dlg);
+      dlg.open(this);
+      return;
+    }
     if (act === "ui") {
       const [k, v] = value.split("=");
       this._ui = { ...this._ui, [k]: v };
@@ -950,6 +963,113 @@ class BrunnerBaseCard extends HTMLElement {
 
   _renderMessage(msg) {
     this.shadowRoot.innerHTML = `<style>${BASE_CSS}</style><ha-card><div class="hint">${msg}</div></ha-card>`;
+  }
+
+  /* ---- Pufferspeicher-Ausstattung (Anzahl, Groesse, Anschluss), gespeichert am Geraet mit den Pufferfuehlern */
+  _pufferHome() {
+    const devs = this._data?.devices || [];
+    const mine = ["puffer_oben", "puffer_mitte", "puffer_unten"].map((r) => this.eid(r)).filter(Boolean);
+    if (!mine.length) return this._dev || null;
+    const shares = (d) => ["puffer_oben", "puffer_mitte", "puffer_unten"].some((r) => mine.includes((d.entities || {})[r]));
+    // schon eingerichtet an einem Geraet mit denselben Pufferfuehlern, sonst am Geraet, dem die Fuehler gehoeren
+    return devs.find((d) => d.puffer && shares(d)) || devs.find((d) => mine.some((e) => (d.own || []).includes(e)) && shares(d)) || this._dev || null;
+  }
+
+  pufferCfg() {
+    return this._pufferHome()?.puffer || null;
+  }
+
+  _pufferSig() {
+    const c = this.pufferCfg();
+    if (!c) return null;
+    return [c, Object.values(c.fuehler || {}).flatMap((m) => Object.values(m)).map((e) => this._hass.states[e]?.state)];
+  }
+
+  /* Ladezustand aller Speicher: Temperaturen je Speicher, Prozent und kWh (Volumen x 1,163 Wh/(l·K) x Spreizung) */
+  bufferState(cfg = this.pufferCfg()) {
+    const tl = cfg?.t_leer ?? CHARGE_EMPTY;
+    const tv = cfg?.t_voll ?? CHARGE_FULL;
+    const POS = ["oben", "mitte", "unten"];
+    const val = (e) => {
+      const v = parseFloat(this._hass?.states[e]?.state);
+      return Number.isFinite(v) ? v : null;
+    };
+    const main = Object.fromEntries(POS.map((p) => [p, this.has(`puffer_${p}`) ? this.num(`puffer_${p}`) : null]));
+    const n = cfg?.anzahl || 1;
+    const tanks = [];
+    for (let i = 0; i < n; i++) {
+      const map = i ? cfg?.fuehler?.[String(i + 1)] || null : null;
+      const own = map ? Object.fromEntries(POS.map((p) => [p, map[p] ? val(map[p]) : null])) : null;
+      const hasOwn = !!own && POS.some((p) => own[p] != null);
+      const temps = i === 0 || !hasOwn ? main : own;
+      const v = POS.map((p) => temps[p]).filter((x) => x != null);
+      const avg = v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+      const liter = cfg?.liter?.[i] ?? null;
+      const frac = avg == null ? null : Math.max(0, Math.min(1, (avg - tl) / (tv - tl)));
+      const kwhMax = liter ? (liter * 1.163 * (tv - tl)) / 1000 : null;
+      tanks.push({ n: i + 1, liter, temps, avg, shared: i > 0 && !hasOwn, map: hasOwn ? map : null,
+        pct: frac == null ? null : frac * 100, kwh: frac == null || kwhMax == null ? null : kwhMax * frac, kwhMax });
+    }
+    const ok = tanks.filter((t) => t.avg != null);
+    if (!ok.length) return null;
+    const L = ok.reduce((a, t) => a + (t.liter || 1), 0);
+    const avg = ok.reduce((a, t) => a + t.avg * (t.liter || 1), 0) / L;
+    const kwhMax = tanks.every((t) => t.kwhMax != null) ? tanks.reduce((a, t) => a + t.kwhMax, 0) : null;
+    const kwh = kwhMax != null && ok.length === tanks.length ? tanks.reduce((a, t) => a + t.kwh, 0) : null;
+    const pct = kwh != null ? (kwh / kwhMax) * 100 : Math.max(0, Math.min(100, ((avg - tl) / (tv - tl)) * 100));
+    return { cfg, tanks, avg, pct, kwh, kwhMax, tl, tv };
+  }
+
+  fmtKwh(v) {
+    return `${Number(v).toLocaleString(this._hass?.locale?.language, { maximumFractionDigits: v < 10 ? 1 : 0 })} kWh`;
+  }
+
+  /* "2 × 1000 l" bzw. "1000 + 750 l" */
+  bufferSize(buf) {
+    const L = buf?.cfg?.liter;
+    if (!L?.length) return "";
+    const fmt = (v) => Number(v).toLocaleString(this._hass?.locale?.language);
+    return L.length > 1 && L.every((v) => v === L[0]) ? `${L.length} × ${fmt(L[0])} l` : `${L.map(fmt).join(" + ")} l`;
+  }
+
+  /* Unterzeile der Kachel "Puffer geladen" */
+  bufferSub(buf) {
+    const de = isDe(this._hass);
+    return buf.kwh != null ? `${this.fmtKwh(buf.kwh).replace(" kWh", "")} ${de ? "von" : "of"} ${this.fmtKwh(buf.kwhMax)}` : `Ø ${buf.avg.toFixed(0)} °C`;
+  }
+
+  /* weitere Speicher als versetzte Silhouetten hinter dem Hauptspeicher */
+  _tankGhosts(tank, rx, buf, uid, colorFn = tempColor) {
+    if (!buf || buf.tanks.length < 2) return "";
+    const dx = Math.round(tank.w * 0.34);
+    const dy = 6;
+    const off = [0.14, 0.5, 0.86];
+    return buf.tanks
+      .slice(1)
+      .map((t, j) => ({ t, k: j + 1 }))
+      .reverse()
+      .map(({ t, k }) => {
+        const st = ["oben", "mitte", "unten"].map((p, i) => [t.temps[p], off[i]]).filter(([v]) => v != null);
+        const stops = st.length ? st.map(([v, o]) => `<stop offset="${o}" stop-color="${colorFn(v)}"/>`).join("") : `<stop offset="0" stop-color="#bdbdbd"/>`;
+        const more = t.map ? Object.values(t.map)[0] : this.eid("puffer_oben") ? "puffer_oben" : "";
+        return `<defs><linearGradient id="gh${k}${uid}" x1="0" y1="0" x2="0" y2="1">${stops}</linearGradient></defs>
+          <g class="click" data-more="${esc(more)}" opacity="${t.shared ? 0.45 : 0.75}">
+            <rect x="${tank.x + k * dx}" y="${tank.y - k * dy}" width="${tank.w}" height="${tank.h}" rx="${rx}" fill="url(#gh${k}${uid})" stroke="var(--divider-color)" stroke-width="2"/>
+          </g>`;
+      })
+      .join("");
+  }
+
+  _pufferGear() {
+    if (!this._hass?.user?.is_admin || !this._data || (!this.has("puffer_oben") && !this.has("puffer_mitte") && !this.has("puffer_unten"))) return "";
+    const de = isDe(this._hass);
+    return `<button class="pgear" data-act="puffer-setup" title="${de ? "Pufferspeicher einrichten" : "Set up buffer storage"}"><ha-icon icon="mdi:cog"></ha-icon></button>`;
+  }
+
+  /* Zahnrad an den ersten Kopf der Karte haengen */
+  withGear(head) {
+    const g = this._pufferGear();
+    return head && g ? head.replace(/<\/div>$/, `${g}</div>`) : head;
   }
 
   header(title, icon) {
@@ -1114,7 +1234,8 @@ class BrunnerAnlageCard extends BrunnerBaseCard {
     };
     const vals = layers.map(([, t]) => t).filter((t) => t != null);
     const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
-    const charge = avg != null ? Math.max(0, Math.min(100, ((avg - CHARGE_EMPTY) / (CHARGE_FULL - CHARGE_EMPTY)) * 100)) : null;
+    const buf = this.bufferState();
+    const charge = buf?.pct ?? null;
     const p = this.num("druck");
     const pBad = p != null && (p < 1.0 || p > 2.5);
     const top = [];
@@ -1128,6 +1249,7 @@ class BrunnerAnlageCard extends BrunnerBaseCard {
             <stop offset=".55" stop-color="#fff" stop-opacity="0"/></linearGradient>
         </defs>
         <text x="${W / 2}" y="16" text-anchor="middle" class="sub" font-size="${C ? 12 : 14}" style="white-space:pre">${top.join("<tspan>   ·   </tspan>")}</text>
+        ${this._tankGhosts(tank, tank.w / 2, buf, uid, brunnerTemp)}
         ${left.map((it, i) => row(it, i, left.length, "l")).join("")}
         ${right.map((it, i) => row(it, i, right.length, "r")).join("")}
         <g class="click" data-more="${layers[0]?.[0] || "puffer_oben"}">
@@ -1135,7 +1257,7 @@ class BrunnerAnlageCard extends BrunnerBaseCard {
           <rect x="${tank.x}" y="${tank.y}" width="${tank.w}" height="${tank.h}" rx="${tank.w / 2}" fill="url(#s${uid})"/>
         </g>
         ${layers.map(pill).join("")}
-        <text x="${W / 2}" y="${tank.y + tank.h + 20}" text-anchor="middle" class="sub" font-size="${C ? 12 : 13}">${tr(h, "buffer")}${charge != null ? ` · ${charge.toFixed(0)} % ${de ? "geladen" : "charged"}` : ""}${avg != null && !C ? ` · Ø ${avg.toFixed(0)} °C` : ""}</text>
+        <text x="${W / 2}" y="${tank.y + tank.h + 20}" text-anchor="middle" class="sub" font-size="${C ? 12 : 13}">${tr(h, "buffer")}${buf?.cfg ? ` ${this.bufferSize(buf)}` : ""}${charge != null ? ` · ${charge.toFixed(0)} %${C ? "" : ` ${de ? "geladen" : "charged"}`}` : ""}${buf?.kwh != null ? ` · ${this.fmtKwh(buf.kwh)}` : avg != null && !C ? ` · Ø ${avg.toFixed(0)} °C` : ""}</text>
       `);
   }
 
@@ -1309,14 +1431,15 @@ class BrunnerAnlageCard extends BrunnerBaseCard {
     const sumKw = (items) => items.reduce((a, it) => a + (it.role && /leistung|heizstab/.test(it.role) ? this.num(it.role) ?? 0 : 0), 0);
     const genKw = sumKw(left);
     const useKw = ["hk1_leistung", "hk2_leistung", "ww_leistung"].reduce((a, r) => a + (this.num(r) ?? 0), 0);
-    const charge = avg != null ? Math.max(0, Math.min(100, ((avg - CHARGE_EMPTY) / (CHARGE_FULL - CHARGE_EMPTY)) * 100)) : null;
+    const buf = this.bufferState();
+    const charge = buf?.pct ?? null;
     const kw = (v) => `${v.toLocaleString(h.locale?.language, { maximumFractionDigits: 1 })} kW`;
     const p = this.num("druck");
     const pCol = p == null ? null : p < 1.0 || p > 2.5 ? "#e53935" : p < 1.3 || p > 2.2 ? "#fb8c00" : "#43a047";
     const side = [
-      charge != null ? this.tileX({ l: de ? "Puffer geladen" : "Buffer charge", x: `${charge.toFixed(0)} %`, sub: `Ø ${avg.toFixed(0)} °C`,
-        icon: charge < 25 ? "mdi:battery-low" : charge < 60 ? "mdi:battery-medium" : "mdi:battery-high", color: tempColor(avg),
-        viz: this.vizArc(charge, 0, 100, tempColor(avg)) }) : "",
+      charge != null ? this.tileX({ l: de ? "Puffer geladen" : "Buffer charge", x: `${charge.toFixed(0)} %`, sub: this.bufferSub(buf),
+        icon: charge < 25 ? "mdi:battery-low" : charge < 60 ? "mdi:battery-medium" : "mdi:battery-high", color: tempColor(buf.avg),
+        viz: this.vizArc(charge, 0, 100, tempColor(buf.avg)) }) : "",
       left.length ? this.tileX({ l: de ? "Erzeugung" : "Generation", x: kw(genKw),
         sub: left.filter((i) => i.active).map((i) => i.name).join(", ") || (de ? "keine aktiv" : "none active"),
         icon: "mdi:fire", color: GEN, viz: this.vizBar(genKw, 10, [[0, GEN]], "kW") }) : "",
@@ -1333,7 +1456,7 @@ class BrunnerAnlageCard extends BrunnerBaseCard {
         icon: "mdi:thermometer-water", color: tempColor(this.num("kessel")), viz: this.vizThermo(this.num("kessel"), 20, 90) }) : "",
     ].filter(Boolean);
     return `
-      ${this.header(title, "mdi:water-boiler")}
+      ${this.withGear(this.header(title, "mdi:water-boiler"))}
       <div class="wide${brunner ? " sch" : ""}"><div class="pic">
       ${brunner ? this._schemaPic(side.length > 0) : this.svgBox(W, H, `
         <defs>
@@ -1343,6 +1466,7 @@ class BrunnerAnlageCard extends BrunnerBaseCard {
             <stop offset=".55" stop-color="#fff" stop-opacity=".0"/></linearGradient>
         </defs>
         <text x="${W / 2}" y="16" text-anchor="middle" class="sub" font-size="12" style="white-space:pre">${top.join("<tspan>   ·   </tspan>")}</text>
+        ${this._tankGhosts(tank, tank.w * 0.44, buf, uid)}
         ${left.map((it, i) => box(it, i, left.length, "l")).join("")}
         ${right.map((it, i) => box(it, i, right.length, "r")).join("")}
         <g class="click" data-more="${layers[0]?.[0] || "puffer_oben"}">
@@ -1351,7 +1475,7 @@ class BrunnerAnlageCard extends BrunnerBaseCard {
           <rect x="${tank.x}" y="${tank.y}" width="${tank.w}" height="${tank.h}" rx="${tank.w * 0.44}" fill="url(#s${uid})"/>
         </g>
         ${layers.map(pill).join("")}
-        <text x="${W / 2}" y="${tank.y + tank.h + 18}" text-anchor="middle" class="sub" font-size="12">${tr(h, "buffer")}${avg != null ? ` · Ø ${avg.toFixed(0)} °C` : ""}</text>
+        <text x="${W / 2}" y="${tank.y + tank.h + 18}" text-anchor="middle" class="sub" font-size="12">${tr(h, "buffer")}${buf?.cfg ? ` ${this.bufferSize(buf)}` : ""}${avg != null ? ` · Ø ${avg.toFixed(0)} °C` : ""}</text>
       `)}</div>
       ${side.length ? `<div class="side"><div class="grid2">${side.join("")}</div></div>` : ""}
       </div>${brunner ? this._note() : ""}`;
@@ -1396,7 +1520,7 @@ class BrunnerSchemaCard extends BrunnerAnlageCard {
 
   body() {
     const de = isDe(this._hass);
-    return `${this.header(this._dev?.name || (de ? "Anlagenbild" : "System diagram"), "mdi:water-boiler")}<div class="sch">${this._schemaPic()}</div>${this._note()}`;
+    return `${this.withGear(this.header(this._dev?.name || (de ? "Anlagenbild" : "System diagram"), "mdi:water-boiler"))}<div class="sch">${this._schemaPic()}</div>${this._note()}`;
   }
 }
 
@@ -1404,39 +1528,383 @@ class BrunnerSchemaCard extends BrunnerAnlageCard {
 class BrunnerPufferCard extends BrunnerBaseCard {
   static cardKey = "puffer";
 
+  /* Zeichnung aller Speicher nebeneinander mit Verbindungsleitungen je Anschlussart.
+     Hoehe nach Volumen (Wurzel), unten buendig. */
+  _pufferSvg(buf) {
+    const de = isDe(this._hass);
+    const tanks = buf?.tanks?.length ? buf.tanks : [{ n: 1, temps: {}, liter: null, shared: false }];
+    const n = tanks.length;
+    const TW = 64, GAP = n > 1 ? 40 : 0, TOP = 18, HMAX = 176, PAD = 14;
+    const Lmax = Math.max(...tanks.map((t) => t.liter || 1000));
+    const W = PAD * 2 + n * TW + (n - 1) * GAP;
+    const H = TOP + HMAX + 46;
+    const uid = Math.random().toString(36).slice(2, 8);
+    const off = { oben: 0.14, mitte: 0.5, unten: 0.86 };
+    const geo = tanks.map((t, i) => {
+      const hh = Math.max(110, HMAX * Math.sqrt((t.liter || Lmax) / Lmax));
+      return { x: PAD + i * (TW + GAP), y: TOP + HMAX - hh, w: TW, h: hh };
+    });
+    const layout = buf?.cfg?.anschluss || "kommunizierend";
+    const pipe = (d, c) => `<path d="${d}" fill="none" stroke="var(--secondary-background-color)" stroke-width="7" stroke-linecap="round"/><path d="${d}" fill="none" stroke="${c}" stroke-width="3" stroke-linecap="round"/>`;
+    const tAt = (t, f) => t.temps[f < 0.3 ? "oben" : f < 0.7 ? "mitte" : "unten"] ?? t.avg;
+    let links = "";
+    if (n > 1) {
+      if (layout === "kommunizierend") {
+        // 4 Verbindungen zwischen Nachbarn (Brunner: 4 x DN 32)
+        for (let i = 0; i < n - 1; i++) {
+          const A = geo[i], B = geo[i + 1];
+          for (const f of [0.1, 0.36, 0.64, 0.9]) {
+            const y = Math.max(A.y, B.y) + Math.min(A.h, B.h) * f;
+            links += pipe(`M${A.x + A.w / 2},${y} H${B.x + B.w / 2}`, tempColor(tAt(tanks[i], f)));
+          }
+        }
+      } else {
+        // Sammelleitungen oben (Vorlauf) und unten (Ruecklauf); Tichelmann: Ruecklauf auf der Gegenseite
+        const yT = TOP - 8, yB = TOP + HMAX + 8;
+        const xs = geo.map((g) => g.x + g.w / 2);
+        const hot = tempColor(tanks[0].temps.oben ?? tanks[0].avg);
+        const cold = tempColor(tanks[0].temps.unten ?? tanks[0].avg);
+        const xL = layout === "stern" ? xs[0] - TW / 2 - 6 : 4;
+        const xR = layout === "stern" ? xs[0] - TW / 2 - 6 : W - 4;
+        links += pipe(`M${xL},${yT} H${xs[n - 1]}`, hot) + pipe(`M${layout === "stern" ? xR : xs[0]},${yB} H${layout === "stern" ? xs[n - 1] : xR}`, cold);
+        geo.forEach((g, i) => {
+          links += pipe(`M${xs[i]},${yT} V${g.y + 6}`, hot) + pipe(`M${xs[i]},${g.y + g.h - 6} V${yB}`, cold);
+        });
+      }
+    }
+    const body = tanks
+      .map((t, i) => {
+        const g = geo[i];
+        const st = Object.entries(off).filter(([p]) => t.temps[p] != null);
+        const stops = st.length ? st.map(([p, o]) => `<stop offset="${o}" stop-color="${tempColor(t.temps[p])}"/>`).join("") : `<stop offset="0" stop-color="var(--disabled-color, #bdbdbd)"/>`;
+        const more = i === 0 ? this.eid("puffer_oben") || this.eid("puffer_mitte") || "" : t.map ? Object.values(t.map)[0] : "";
+        const name = n === 1 ? tr(this._hass, "buffer") : i === 0 ? (de ? "System" : "System") : `${de ? "Speicher" : "Tank"} ${i + 1}`;
+        return `<defs><linearGradient id="t${i}${uid}" x1="0" y1="0" x2="0" y2="1">${stops}</linearGradient>
+            <linearGradient id="s${i}${uid}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".3" stop-color="#fff" stop-opacity=".28"/><stop offset=".55" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>
+          <g class="${more ? "click" : ""}" ${more ? `data-more="${esc(more)}"` : ""} opacity="${t.shared ? 0.6 : 1}">
+            <rect x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" rx="${g.w * 0.46}" fill="url(#t${i}${uid})" stroke="var(--divider-color)" stroke-width="2" ${t.shared ? 'stroke-dasharray="5 4"' : ""}/>
+            <rect x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" rx="${g.w * 0.46}" fill="url(#s${i}${uid})"/>
+            ${t.pct != null ? `<rect x="${g.x + g.w / 2 - 22}" y="${g.y + g.h / 2 - 12}" width="44" height="24" rx="12" fill="rgba(0,0,0,.28)"/><text x="${g.x + g.w / 2}" y="${g.y + g.h / 2 + 5}" text-anchor="middle" font-size="13" font-weight="700" style="fill:#fff">${t.pct.toFixed(0)} %</text>` : ""}
+          </g>
+          <text x="${g.x + g.w / 2}" y="${TOP + HMAX + 26}" text-anchor="middle" font-weight="600">${esc(name)}</text>
+          <text x="${g.x + g.w / 2}" y="${TOP + HMAX + 41}" text-anchor="middle" class="sub">${t.liter ? `${Number(t.liter).toLocaleString(this._hass.locale?.language)} l` : ""}</text>`;
+      })
+      .join("");
+    return this.svgBox(W, H, `<g class="tks">${links}${body}</g>`, `max-width:${Math.min(100, (W / 330) * 100).toFixed(0)}%;margin:0 auto`);
+  }
+
   body() {
     const h = this._hass;
+    const de = isDe(h);
     const rows = [
-      ["puffer_oben", isDe(h) ? "oben" : "top"],
-      ["puffer_mitte", isDe(h) ? "mitte" : "middle"],
-      ["puffer_unten", isDe(h) ? "unten" : "bottom"],
+      ["puffer_oben", de ? "oben" : "top"],
+      ["puffer_mitte", de ? "mitte" : "middle"],
+      ["puffer_unten", de ? "unten" : "bottom"],
     ].filter(([r]) => this.has(r));
-    if (!rows.length) return `${this.header(tr(h, "buffer"), "mdi:storage-tank")}<div class="hint">${tr(h, "noRoles")}</div>`;
-    const vals = rows.map(([r]) => this.num(r)).filter((v) => v != null);
-    const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+    const head = this.withGear(this.header(tr(h, "buffer"), "mdi:storage-tank"));
+    if (!rows.length) return `${head}<div class="hint">${tr(h, "noRoles")}</div>`;
+    const buf = this.bufferState();
     const extra = ["kessel", "ww", "ww_soll"].filter((r) => this.has(r));
-    const gid = `p${Math.random().toString(36).slice(2, 8)}`;
-    const stops = rows
-      .map(([r], i) => `<stop offset="${rows.length === 1 ? 0.5 : i / (rows.length - 1)}" stop-color="${tempColor(this.num(r))}"/>`)
-      .join("");
+    const dot = (t) => `<span style="width:12px;height:12px;border-radius:50%;background:${tempColor(t)}"></span>`;
+    const multi = (buf?.tanks.length || 1) > 1;
+    const own = (buf?.tanks || []).slice(1).filter((t) => t.map);
+    const layoutName = { kommunizierend: de ? "kommunizierend" : "communicating", stern: de ? "Sternschaltung" : "star", tichelmann: "Tichelmann" };
+    const sum = [];
+    if (buf) {
+      sum.push(`<div class="row"><span class="n">${de ? "Ladung" : "Charge"}</span><span class="v">${buf.pct.toFixed(0)} %</span></div>`);
+      if (buf.kwh != null) sum.push(`<div class="row"><span class="n">${de ? "Wärmeinhalt" : "Stored heat"}</span><span class="v">${esc(this.bufferSub(buf))}</span></div>`);
+      sum.push(`<div class="row"><span class="n muted">Ø</span><span class="v muted">${buf.avg.toFixed(1)} °C</span></div>`);
+    }
+    const hint = !buf?.cfg && this._pufferGear()
+      ? `<button class="bbtn" data-act="puffer-setup" style="margin-top:8px"><ha-icon icon="mdi:cog"></ha-icon>${de ? "Speichergröße einrichten" : "Set up tank size"}</button>`
+      : buf?.cfg ? `<div class="muted" style="font-size:.85em;margin-top:6px">${esc(this.bufferSize(buf))}${multi ? ` · ${layoutName[buf.cfg.anschluss]}` : ""}${multi && buf.tanks.some((t) => t.shared) ? ` · ${de ? "gestrichelt: Werte wie Systemspeicher" : "dashed: values as system tank"}` : ""}</div>` : "";
     return `
-      ${this.header(tr(h, "buffer"), "mdi:storage-tank")}
-      <div style="display:flex;gap:16px;align-items:center">
-        <svg viewBox="0 0 90 200" width="90" height="200">
-          <defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1">${stops}</linearGradient></defs>
-          <rect x="10" y="5" width="70" height="190" rx="32" fill="url(#${gid})" stroke="var(--divider-color)" stroke-width="2"/>
-        </svg>
-        <div style="flex:1">
+      ${head}
+      <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+        <div style="flex:${multi ? "1 1 240px" : "0 0 110px"}">${this._pufferSvg(buf)}</div>
+        <div style="flex:1 1 180px">
+          ${multi ? `<div class="muted" style="font-size:.85em">${de ? "Systemspeicher" : "System tank"}</div>` : ""}
           ${rows
+            .map(([r, l]) => `<div class="row click" data-more="${r}">${dot(this.num(r))}<span class="n">${esc(l)}</span><span class="v">${esc(this.fmt(r))}</span></div>`)
+            .join("")}
+          ${own
             .map(
-              ([r, l]) => `<div class="row click" data-more="${r}"><span style="width:12px;height:12px;border-radius:50%;background:${tempColor(this.num(r))}"></span>
-              <span class="n">${esc(l)}</span><span class="v">${esc(this.fmt(r))}</span></div>`
+              (t) => `<div class="muted" style="font-size:.85em;margin-top:6px">${de ? "Speicher" : "Tank"} ${t.n}</div>${Object.entries(t.map)
+                .map(([p, e]) => `<div class="row click" data-more="${esc(e)}">${dot(t.temps[p])}<span class="n">${esc(p)}</span><span class="v">${t.temps[p] != null ? `${t.temps[p].toLocaleString(h.locale?.language, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} °C` : "–"}</span></div>`)
+                .join("")}`
             )
             .join("")}
-          ${avg != null ? `<div class="row"><span class="n muted">Ø</span><span class="v muted">${avg.toFixed(1)} °C</span></div>` : ""}
+          ${sum.join("")}
           ${extra.map((r) => `<div class="row click" data-more="${r}"><span class="n">${esc(this.roleName(r))}</span><span class="v">${esc(this.fmt(r))}</span></div>`).join("")}
+          ${hint}
         </div>
       </div>`;
+  }
+}
+
+/* ------------------------------------------------------------------ Pufferspeicher einrichten
+   Anzahl (1-3), Groesse je Speicher (Brunner-Systemspeicher 750-2000 l oder frei), Anschlussart,
+   optionale eigene Fuehler weiterer Speicher, Temperaturen fuer leer/voll. Speichern ueber brunner_dashboard/puffer_set. */
+class BrunnerPufferDialog extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+  }
+
+  open(card) {
+    this._card = card;
+    this._hass = card._hass;
+    this._home = card._pufferHome();
+    this._opt = card._data?.puffer_options || { sizes: [750, 1000, 1500, 2000], layouts: ["kommunizierend", "stern", "tichelmann"], max: 3, t_leer: 30, t_voll: 85 };
+    const cur = this._home?.puffer;
+    const l0 = cur?.liter?.[0] || 1000;
+    this._had = !!cur;
+    this._d = {
+      anzahl: cur?.anzahl || 1,
+      liter: [0, 1, 2].map((i) => cur?.liter?.[i] || l0),
+      anschluss: cur?.anschluss || "kommunizierend",
+      t_leer: cur?.t_leer ?? this._opt.t_leer,
+      t_voll: cur?.t_voll ?? this._opt.t_voll,
+      fuehler: { 2: { ...(cur?.fuehler?.["2"] || {}) }, 3: { ...(cur?.fuehler?.["3"] || {}) } },
+    };
+    this._err = "";
+    this._busy = false;
+    this._render();
+    this.shadowRoot.querySelector("dialog").showModal();
+  }
+
+  get de() {
+    return isDe(this._hass);
+  }
+
+  _close() {
+    this.shadowRoot.querySelector("dialog")?.close();
+    this.remove();
+  }
+
+  _payload() {
+    const d = this._d;
+    const out = { anzahl: d.anzahl, liter: d.liter.slice(0, d.anzahl).map(Number), anschluss: d.anzahl > 1 ? d.anschluss : "kommunizierend", t_leer: Number(d.t_leer), t_voll: Number(d.t_voll) };
+    const f = {};
+    for (const k of ["2", "3"]) {
+      if (Number(k) > d.anzahl) continue;
+      const m = Object.fromEntries(Object.entries(d.fuehler[k]).filter(([, e]) => e));
+      if (Object.keys(m).length) f[k] = m;
+    }
+    if (Object.keys(f).length) out.fuehler = f;
+    return out;
+  }
+
+  _sensors() {
+    return Object.entries(this._hass.states)
+      .filter(([id, s]) => id.startsWith("sensor.") && /°C|°F/.test(s.attributes?.unit_of_measurement || ""))
+      .map(([id, s]) => ({ id, name: s.attributes.friendly_name || id }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  _kwhText() {
+    const de = this.de;
+    const d = this._d;
+    const L = d.liter.slice(0, d.anzahl).reduce((a, v) => a + Number(v || 0), 0);
+    const dt = Number(d.t_voll) - Number(d.t_leer);
+    if (!(L > 0) || !(dt > 0)) return "";
+    const kwh = (L * 1.163 * dt) / 1000;
+    return `${L.toLocaleString(this._hass.locale?.language)} l ${de ? "zwischen" : "between"} ${d.t_leer} ${de ? "und" : "and"} ${d.t_voll} °C ≈ ${this._card.fmtKwh(kwh)}`;
+  }
+
+  _preview() {
+    return this._card._pufferSvg ? this._card._pufferSvg(this._card.bufferState(this._payload())) : "";
+  }
+
+  _body() {
+    const de = this.de;
+    const d = this._d;
+    const sens = d.anzahl > 1 ? this._sensors() : [];
+    const tank = (i) => {
+      const v = Number(d.liter[i]);
+      const std = this._opt.sizes.includes(v);
+      return `<div class="tg"><div class="lbl">${de ? "Speicher" : "Tank"} ${i + 1} · ${i === 0 ? (de ? "Systemspeicher" : "System tank") : de ? "Standardspeicher" : "Standard tank"}</div>
+        <div class="tgr">${this._opt.sizes
+          .map((l) => `<button class="tile ${v === l ? "sel" : ""}" data-a="liter" data-i="${i}" data-v="${l}"><b>${l.toLocaleString(this._hass.locale?.language)} l</b></button>`)
+          .join("")}</div>
+        <label class="fld" style="margin-top:8px">${de ? "Andere Größe" : "Other size"}${std ? "" : `<em>${de ? "eigene" : "custom"}</em>`}
+          <div class="inp"><input type="number" min="100" max="10000" step="50" data-k="liter" data-i="${i}" value="${std ? "" : v}" placeholder="${de ? "z. B. 800" : "e.g. 800"}"><i>l</i></div></label>
+        ${i > 0 ? `<div class="tgh">${de ? "Fühler (optional, sonst gelten die Werte des Systemspeichers)" : "Sensors (optional, otherwise the system tank's values apply)"}</div>
+          <div class="grid3">${["oben", "mitte", "unten"]
+            .map(
+              (p) => `<label class="fld">${de ? p : { oben: "top", mitte: "middle", unten: "bottom" }[p]}<div class="inp"><select data-k="fuehler" data-i="${i + 1}" data-p="${p}">
+                <option value="">–</option>${sens.map((s) => `<option value="${esc(s.id)}" ${d.fuehler[i + 1][p] === s.id ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></div></label>`
+            )
+            .join("")}</div>` : ""}
+      </div>`;
+    };
+    const layouts = {
+      kommunizierend: [de ? "Kommunizierend" : "Communicating", de ? "4 Verbindungen zwischen den Speichern – Brunner: bis 2 Speicher" : "4 links between the tanks – Brunner: up to 2 tanks", "mdi:swap-horizontal"],
+      stern: [de ? "Sternschaltung" : "Star", de ? "jeder Speicher einzeln am Verteiler – ab 3 Speichern" : "each tank on its own manifold branch – from 3 tanks", "mdi:source-branch"],
+      tichelmann: ["Tichelmann", de ? "gleich lange Wege, Rücklauf auf der Gegenseite – ab 3 Speichern" : "equal path lengths, return on the far side – from 3 tanks", "mdi:vector-polyline"],
+    };
+    return `
+      <div class="cols">
+        <div>
+          <div class="lbl">${de ? "Anzahl Pufferspeicher" : "Number of buffer tanks"}</div>
+          <div class="tgr" style="grid-template-columns:repeat(${this._opt.max},minmax(0,1fr))">${Array.from({ length: this._opt.max }, (_, k) => k + 1)
+            .map((k) => `<button class="tile ${d.anzahl === k ? "sel" : ""}" data-a="anzahl" data-v="${k}"><b>${k}</b><small>${k === 1 ? (de ? "Speicher" : "tank") : de ? "Speicher" : "tanks"}</small></button>`)
+            .join("")}</div>
+          ${Array.from({ length: d.anzahl }, (_, i) => tank(i)).join("")}
+          ${d.anzahl > 1 ? `<div class="lbl">${de ? "Anschluss" : "Connection"}</div>${Object.entries(layouts)
+            .map(([k, [t, sub, ic]]) => `<button class="opt ${d.anschluss === k ? "sel" : ""}" data-a="anschluss" data-v="${k}"><ha-icon icon="${ic}"></ha-icon><span><b>${t}</b><small>${sub}</small></span><ha-icon class="chk" icon="${d.anschluss === k ? "mdi:radiobox-marked" : "mdi:radiobox-blank"}"></ha-icon></button>`)
+            .join("")}` : ""}
+          <div class="lbl">${de ? "Ladezustand" : "Charge level"}</div>
+          <div class="grid3" style="grid-template-columns:1fr 1fr">
+            <label class="fld">${de ? "Leer bei" : "Empty at"}<div class="inp"><input type="number" min="10" max="60" data-k="t_leer" value="${d.t_leer}"><i>°C</i></div></label>
+            <label class="fld">${de ? "Voll bei" : "Full at"}<div class="inp"><input type="number" min="40" max="95" data-k="t_voll" value="${d.t_voll}"><i>°C</i></div></label>
+          </div>
+          <div class="tgh" data-o="kwh">${esc(this._kwhText())}</div>
+        </div>
+        <div>
+          <div class="pv" data-o="preview">${this._preview()}</div>
+          <div class="calc" style="margin-top:14px">${de
+            ? "Brunner bietet den Systemspeicher mit 750, 1000, 1500 und 2000 l an. Ein Standardspeicher gleicher Größe verdoppelt das Volumen (parallel an 4 × DN 32). Der Wärmeinhalt wird aus Volumen und Mitteltemperatur berechnet (1,163 Wh je Liter und Kelvin)."
+            : "Brunner offers the system tank in 750, 1000, 1500 and 2000 l. A standard tank of the same size doubles the volume (in parallel on 4 × DN 32). Stored heat is calculated from volume and mean temperature (1.163 Wh per litre and kelvin)."}</div>
+        </div>
+      </div>`;
+  }
+
+  _render(keepScroll = true) {
+    const de = this.de;
+    const inner = `
+        <header><ha-icon icon="mdi:storage-tank"></ha-icon><div><div class="t">${de ? "Pufferspeicher einrichten" : "Set up buffer storage"}</div><div class="s">${esc(this._home?.name || "")}</div></div>
+          <button class="x" data-a="cancel" title="${de ? "Abbrechen" : "Cancel"}"><ha-icon icon="mdi:close"></ha-icon></button></header>
+        <main>${this._body()}</main>
+        ${this._err ? `<div class="err">${esc(this._err)}</div>` : ""}
+        <footer>
+          ${this._had ? `<button class="b text" data-a="reset">${de ? "Zurücksetzen" : "Reset"}</button>` : ""}
+          <span class="sp"></span>
+          <button class="b text" data-a="cancel">${de ? "Abbrechen" : "Cancel"}</button>
+          <button class="b fill" data-a="save" ${this._busy ? "disabled" : ""}>${this._busy ? (de ? "Speichere …" : "Saving …") : de ? "Speichern" : "Save"}</button>
+        </footer>`;
+    let dlg = this.shadowRoot.querySelector("dialog");
+    if (!dlg) {
+      this.shadowRoot.innerHTML = `<style>${BASE_CSS}${this._card.css()}${SILO_DIALOG_CSS}
+        .inp select { flex:1; min-width:0; border:none; outline:none; background:none; padding:9px 6px; font:inherit; color:inherit; }
+        .tile b { font-size:1.05em; } .tgr { margin-bottom:4px; }</style><dialog></dialog>`;
+      dlg = this.shadowRoot.querySelector("dialog");
+      dlg.addEventListener("cancel", (ev) => {
+        ev.preventDefault();
+        this._close();
+      });
+      dlg.addEventListener("click", (ev) => this._click(ev));
+      dlg.addEventListener("input", (ev) => this._input(ev));
+      dlg.addEventListener("change", (ev) => this._input(ev));
+    }
+    const st = dlg.querySelector("main")?.scrollTop || 0;
+    dlg.innerHTML = inner;
+    if (keepScroll) dlg.querySelector("main").scrollTop = st;
+  }
+
+  _refresh() {
+    const pv = this.shadowRoot.querySelector('[data-o="preview"]');
+    if (pv) pv.innerHTML = this._preview();
+    const k = this.shadowRoot.querySelector('[data-o="kwh"]');
+    if (k) k.textContent = this._kwhText();
+  }
+
+  _input(ev) {
+    const el = ev.target;
+    const k = el?.dataset?.k;
+    if (!k) return;
+    const d = this._d;
+    if (k === "liter") {
+      if (el.value === "") return;
+      d.liter[Number(el.dataset.i)] = Number(el.value);
+      if (ev.type === "change") return this._render();
+    } else if (k === "fuehler") d.fuehler[el.dataset.i][el.dataset.p] = el.value;
+    else d[k] = el.value === "" ? d[k] : Number(el.value);
+    this._err = "";
+    this._refresh();
+  }
+
+  _validate() {
+    const de = this.de;
+    const p = this._payload();
+    if (p.liter.some((v) => !(v >= 100 && v <= 10000))) return de ? "Speichergröße: 100 bis 10.000 l." : "Tank size: 100 to 10,000 l.";
+    if (!(p.t_leer >= 10 && p.t_leer <= 60) || !(p.t_voll >= 40 && p.t_voll <= 95)) return de ? "Leer: 10–60 °C, voll: 40–95 °C." : "Empty: 10–60 °C, full: 40–95 °C.";
+    if (p.t_voll < p.t_leer + 10) return de ? "„Voll“ muss mindestens 10 °C über „leer“ liegen." : "“Full” must be at least 10 °C above “empty”.";
+    return "";
+  }
+
+  async _send(puffer) {
+    const de = this.de;
+    if (!this._home) {
+      this._err = de ? "Kein Gerät mit Pufferfühlern gefunden." : "No device with buffer sensors found.";
+      return this._render();
+    }
+    this._busy = true;
+    this._render();
+    try {
+      await this._hass.callWS({ type: "brunner_dashboard/puffer_set", subentry_id: this._home.id, puffer });
+    } catch (e) {
+      this._busy = false;
+      this._err = `${de ? "Speichern fehlgeschlagen" : "Saving failed"}: ${e.message || e.code || e}`;
+      return this._render();
+    }
+    this._close();
+    const want = puffer ? JSON.stringify(puffer.liter) + puffer.anzahl : null;
+    const card = this._card;
+    const id = this._home.id;
+    // Unterkonfiguration wird neu geladen: warten, bis die neue Einstellung geliefert wird
+    for (let i = 0; i < 20; i++) {
+      await new Promise((r) => setTimeout(r, 400));
+      try {
+        const data = await loadConfig(card._hass, true);
+        const p = data.devices.find((x) => x.id === id)?.puffer;
+        if ((p ? JSON.stringify(p.liter) + p.anzahl : null) === want) {
+          DATA_GEN++;
+          card._data = data;
+          card._dataGen = DATA_GEN;
+          card._sig = null;
+          card._update();
+          return;
+        }
+      } catch (e) {
+        /* waehrend des Neuladens */
+      }
+    }
+  }
+
+  _click(ev) {
+    const el = ev.composedPath().find((n) => n.dataset?.a);
+    if (!el) return;
+    const a = el.dataset.a;
+    const v = el.dataset.v;
+    const d = this._d;
+    if (a === "cancel") return this._close();
+    if (a === "anzahl") {
+      d.anzahl = Number(v);
+      if (d.anzahl >= 3 && d.anschluss === "kommunizierend") d.anschluss = "stern";
+      if (d.anzahl < 3 && d.anschluss !== "kommunizierend" && !this._home?.puffer) d.anschluss = "kommunizierend";
+      return this._render();
+    }
+    if (a === "liter") {
+      const old = d.liter[0];
+      d.liter[Number(el.dataset.i)] = Number(v);
+      // weitere Speicher folgen dem Systemspeicher, solange sie gleich gross waren (Brunner: gleiche Groesse)
+      if (el.dataset.i === "0") for (let i = 1; i < 3; i++) if (d.liter[i] === old) d.liter[i] = Number(v);
+      return this._render();
+    }
+    if (a === "anschluss") {
+      d.anschluss = v;
+      return this._render();
+    }
+    if (a === "reset") return this._send(null);
+    if (a === "save") {
+      const err = this._validate();
+      if (err) {
+        this._err = err;
+        return this._render();
+      }
+      return this._send(this._payload());
+    }
   }
 }
 
@@ -1638,10 +2106,7 @@ class BrunnerKesselCard extends BrunnerBaseCard {
   }
 
   _charge() {
-    const vals = ["puffer_oben", "puffer_mitte", "puffer_unten"].map((r) => this.num(r)).filter((v) => v != null);
-    if (!vals.length) return null;
-    const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
-    return { avg, pct: Math.max(0, Math.min(100, ((avg - CHARGE_EMPTY) / (CHARGE_FULL - CHARGE_EMPTY)) * 100)) };
+    return this.bufferState();
   }
 
   /* Kessel-Zeichnung (links). Pellet: Vorratsbehaelter + Brenner, Scheitholz: Fuellraum mit Scheiten. */
@@ -1823,7 +2288,7 @@ class BrunnerKesselCard extends BrunnerBaseCard {
     // Kacheln unter dem Bild
     const tiles = [];
     if (ch)
-      tiles.push(this.tileX({ l: de ? "Puffer geladen" : "Buffer charge", x: `${ch.pct.toFixed(0)} %`, sub: `Ø ${ch.avg.toFixed(0)} °C`,
+      tiles.push(this.tileX({ l: de ? "Puffer geladen" : "Buffer charge", x: `${ch.pct.toFixed(0)} %`, sub: this.bufferSub(ch),
         icon: ch.pct < 25 ? "mdi:battery-low" : ch.pct < 60 ? "mdi:battery-medium" : "mdi:battery-high", color: tempColor(ch.avg),
         viz: this.vizArc(ch.pct, 0, 100, tempColor(ch.avg)) }));
     if (t != null)
@@ -1854,7 +2319,7 @@ class BrunnerKesselCard extends BrunnerBaseCard {
     // Zwei Karten nebeneinander: Anlage | Status & Bedienung (schmal untereinander)
     return `<div class="split">
       <ha-card class="pic-card">
-      ${this.header(this._dev?.name || fuelName, this.fuel === "log" ? "mdi:fire" : "mdi:grain")}
+      ${this.withGear(this.header(this._dev?.name || fuelName, this.fuel === "log" ? "mdi:fire" : "mdi:grain"))}
       <div class="pic${brunner ? " sch" : ""}">
       ${this.svgBox(W, H, `
         <defs>
@@ -1874,13 +2339,14 @@ class BrunnerKesselCard extends BrunnerBaseCard {
           ${this._boiler(boiler.x, boiler.y, boiler.w, boiler.h, hot, uid)}
         </g>
         <text x="${boiler.x + boiler.w / 2}" y="${boiler.y + boiler.h + 16}" text-anchor="middle" font-size="12">${boilerLabel}</text>
+        ${this._tankGhosts(tank, tank.w * 0.44, ch, uid)}
         ${right.map(box).join("")}
         <g class="click" data-more="${layers[0]?.[0] || "puffer_oben"}">
           <rect x="${tank.x}" y="${tank.y}" width="${tank.w}" height="${tank.h}" rx="${tank.w * 0.44}" fill="url(#g${uid})" stroke="var(--divider-color)" stroke-width="2"/>
           <rect x="${tank.x}" y="${tank.y}" width="${tank.w}" height="${tank.h}" rx="${tank.w * 0.44}" fill="url(#s${uid})"/>
         </g>
         ${layers.map(pill).join("")}
-        <text x="${tank.x + tank.w / 2}" y="${tank.y + tank.h + 18}" text-anchor="middle" class="sub" font-size="12">${tr(h, "buffer")}</text>
+        <text x="${tank.x + tank.w / 2}" y="${tank.y + tank.h + 18}" text-anchor="middle" class="sub" font-size="12">${tr(h, "buffer")}${ch?.cfg ? ` ${this.bufferSize(ch)}` : ""}</text>
       `, C ? "" : `max-width:${((W / 460) * 100).toFixed(1)}%`)}</div>
       </ha-card>
       ${tiles.length || ctl.length ? `<ha-card class="side-card">
@@ -5450,6 +5916,7 @@ define("brunner-energie-card", BrunnerEnergieCard);
 define("brunner-ertraege-card", BrunnerErtraegeCard);
 define("brunner-silo-card", BrunnerSiloCard);
 define("brunner-silo-dialog", BrunnerSiloDialog);
+define("brunner-puffer-dialog", BrunnerPufferDialog);
 define("brunner-refill-dialog", BrunnerRefillDialog);
 define("brunner-werte-card", BrunnerWerteCard);
 define("brunner-bedienung-card", BrunnerBedienungCard);

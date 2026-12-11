@@ -37,6 +37,7 @@ from .const import (
 )
 from .const import CONF_SILO, KELLER_DEFAULTS, KELLER_FREE_CM
 from .roles import DEVICE_TYPES, ENERGY_SOURCES, KELLER_SIDES, PERIOD_KEYS, TANK_MODELS, _PERIODS, tank_label
+from .puffer import CONF_PUFFER, PufferError, clean_puffer, puffer_options, puffer_settings
 from .silo import SiloError, clean_silo, is_pellet, silo_settings
 from .alarms import AlarmError, async_delete_alarm, async_set_alarm, list_alarms
 from .designs import DesignError, async_delete_design, async_load_designs, async_save_design, get_designs
@@ -58,6 +59,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     frontend.add_extra_js_url(hass, SCRIPT_URL)
     websocket_api.async_register_command(hass, ws_config)
     websocket_api.async_register_command(hass, ws_silo_set)
+    websocket_api.async_register_command(hass, ws_puffer_set)
     websocket_api.async_register_command(hass, ws_layout_set)
     websocket_api.async_register_command(hass, ws_alarms)
     websocket_api.async_register_command(hass, ws_alarm_set)
@@ -181,6 +183,7 @@ def ws_config(
                     "controls": group_controls(hass, sub.data.get(CONF_GROUP)),
                     "extra": list(sub.data.get(CONF_EXTRA, [])),
                     "silo": silo,
+                    "puffer": puffer_settings(dict(sub.data)),
                     "pellet": is_pellet(dict(sub.data)),
                 }
             )
@@ -198,6 +201,7 @@ def ws_config(
             "energy": _energy_payload(),
             "periods": list(PERIOD_KEYS),
             "silo_options": _silo_options(),
+            "puffer_options": puffer_options(),
         },
     )
 
@@ -243,6 +247,38 @@ def ws_silo_set(
         data = {**sub.data, CONF_SILO: silo}
         hass.config_entries.async_update_subentry(entry, sub, data=data)
         connection.send_result(msg["id"], silo_settings(data))
+        return
+    connection.send_error(msg["id"], "not_found", "Gerät nicht gefunden")
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/puffer_set",
+        vol.Required("subentry_id"): str,
+        vol.Required("puffer"): vol.Any(dict, None),
+    }
+)
+@callback
+def ws_puffer_set(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Pufferspeicher-Ausstattung eines Geraets speichern (None = zuruecksetzen)."""
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        sub = entry.subentries.get(msg["subentry_id"])
+        if sub is None:
+            continue
+        data = dict(sub.data)
+        if msg["puffer"] is None:
+            data.pop(CONF_PUFFER, None)
+        else:
+            try:
+                data[CONF_PUFFER] = clean_puffer(msg["puffer"])
+            except PufferError as err:
+                connection.send_error(msg["id"], "invalid", str(err))
+                return
+        hass.config_entries.async_update_subentry(entry, sub, data=data)
+        connection.send_result(msg["id"], puffer_settings(data))
         return
     connection.send_error(msg["id"], "not_found", "Gerät nicht gefunden")
 

@@ -18,7 +18,7 @@
  * Strategie:            strategy: { type: custom:brunner, devices: [...], overview: true, history_hours: 24 }
  */
 
-const VERSION = "1.16.0";
+const VERSION = "1.16.1";
 
 /* ------------------------------------------------------------------ Daten */
 let _cfg = null;
@@ -970,8 +970,22 @@ class BrunnerBaseCard extends HTMLElement {
     return "";
   }
 
+  /* Darstellung: "" = Home Assistant (Standard), "brunner" = Farben des Brunner-Hydraulikschemas.
+     Aus der Kartenkonfiguration (look: brunner) oder aus dem Design im Brunner-Panel */
+  _look() {
+    return this._config?.look || this._brLook || "";
+  }
+
   _render() {
-    this.shadowRoot.innerHTML = `<style>${BASE_CSS}${this.css()}</style><ha-card>${this.body()}</ha-card>`;
+    const b = this._look() === "brunner";
+    // Temperaturfarben fuer diese Karte auf den Brunner-Verlauf stellen (nur waehrend des Zeichnens)
+    const keep = b ? TEMP_STOPS.map(([t, c]) => [t, [...c]]) : null;
+    if (b) BRUNNER_STOPS.forEach(([t, c], i) => { TEMP_STOPS[i][0] = t; TEMP_STOPS[i][1] = [...c]; });
+    try {
+      this.shadowRoot.innerHTML = `<style>${BASE_CSS}${b ? BRUNNER_LOOK_CSS : ""}${this.css()}</style><ha-card>${this.body()}</ha-card>`;
+    } finally {
+      if (keep) keep.forEach(([t, c], i) => { TEMP_STOPS[i][0] = t; TEMP_STOPS[i][1] = c; });
+    }
   }
 
   body() {
@@ -982,6 +996,148 @@ class BrunnerBaseCard extends HTMLElement {
 /* ------------------------------------------------------------------ Anlagenbild */
 class BrunnerAnlageCard extends BrunnerBaseCard {
   static cardKey = "anlage";
+
+  css() {
+    return `
+      .sch .pipe { fill:none; stroke-width:5; stroke-linecap:round; }
+      .sch .pipe.off { opacity:.28; }
+      .sch .dots { fill:none; stroke:#fff; stroke-width:2.2; stroke-linecap:round; stroke-dasharray:1.5 12; animation: brdots 1.1s linear infinite; }
+      .sch .dots.rev { animation-direction: reverse; }
+      @keyframes brdots { to { stroke-dashoffset:-27; } }
+      .sch .fk { animation: brfk .45s ease-in-out infinite alternate; transform-origin:50% 85%; }
+      @keyframes brfk { to { transform: scale(.86,1.1); } }
+      .selfmade { display:flex; align-items:center; justify-content:flex-end; gap:4px; margin-top:6px; font-size:.75em; color: var(--secondary-text-color); opacity:.8; }
+      .selfmade ha-icon { --mdc-icon-size:14px; }
+      @media (prefers-reduced-motion: reduce) { .sch .dots, .sch .fk, .sch .spin { animation:none; } }`;
+  }
+
+  /* Anlagenbild im Brunner-Schema (fuer die Schema-Karte und die Darstellung "Brunner-Farben" der Anlagen-Karte) */
+  /* narrow: Bild steht neben Kacheln (Anlagen-Karte im Breitbild) -> enger Aufbau wie am Handy, waechst mit der Spalte */
+  _schemaPic(narrow = false) {
+    const h = this._hass;
+    const de = isDe(h);
+    const { left, right } = this._items();
+    const C = !!this._compact || narrow;
+    const n = Math.max(left.length, right.length, 3);
+    const W = C ? 420 : 900;
+    const BW = C ? 150 : 236;
+    const BH = C ? 56 : 66;
+    const PITCH = C ? 70 : 84;
+    const TOP = 34;
+    const TW = C ? 66 : 120;
+    const tank = { x: W / 2 - TW / 2, y: TOP, w: TW, h: n * PITCH - 14 };
+    const H = tank.y + tank.h + 30;
+    const uid = Math.random().toString(36).slice(2, 8);
+    const IDLE = "var(--disabled-color, #bdbdbd)";
+    const GAP = C ? 6 : 8; // halber Abstand Vorlauf/Ruecklauf
+    const IC = C ? 20 : 24;
+    const BADGE = C ? 30 : 40;
+    const short = (txt) => (C ? String(txt).replace("Wärmeerzeuger", "Erzeuger").replace("Heat generator", "Generator").replace(/^Rücklauf /, "RL ").replace(/^Return /, "RL ") : txt);
+
+    const kindOf = (it, sideL) => {
+      const r = String(it.role || "");
+      if (r.startsWith("solar")) return { vl: BRUNNER.solar, rl: BRUNNER.rl, edge: BRUNNER.solar, badge: "#8a6a00" };
+      if (r.startsWith("heizstab")) return { vl: BRUNNER.vl, rl: BRUNNER.rl, edge: "#9e9e9e", badge: "#616161", power: true };
+      if (r.startsWith("ww")) return { vl: BRUNNER.ww, rl: BRUNNER.kw, edge: BRUNNER.ww, badge: "#b5530a" };
+      return sideL ? { vl: BRUNNER.vl, rl: BRUNNER.rl, edge: BRUNNER.vl, badge: BRUNNER.vl } : { vl: BRUNNER.vl, rl: BRUNNER.rl, edge: BRUNNER.rl, badge: BRUNNER.rl };
+    };
+
+    const row = (it, i, m, side) => {
+      const sideL = side === "l";
+      const k = kindOf(it, sideL);
+      const cy = TOP + ((n - m) * PITCH) / 2 + i * PITCH + (BH - 14) / 2 + 7;
+      const bx = sideL ? 4 : W - 4 - BW;
+      // Leitungen laufen bis zur Puffermitte unter den Speicher: so schliessen sie auch an der Rundung sauber an
+      const x1 = sideL ? bx + BW : W / 2;
+      const x2 = sideL ? W / 2 : bx;
+      const vx1 = sideL ? bx + BW : tank.x + tank.w;
+      const vx2 = sideL ? tank.x : bx;
+      const on = !!it.active;
+      let pipes;
+      if (k.power) {
+        // Heizstab: Strom statt Wasser, gelb gestrichelt
+        pipes = `<path d="M${x1},${cy} H${x2}" fill="none" stroke="${on ? BRUNNER.solar : IDLE}" stroke-width="2.5" stroke-dasharray="7 6"/>`;
+      } else {
+        const yv = cy - GAP;
+        const yr = cy + GAP;
+        // Vorlauf fliesst vom Erzeuger zum Puffer bzw. vom Puffer zum Verbraucher (beides nach rechts), Ruecklauf zurueck
+        pipes = `
+          <path class="pipe ${on ? "" : "off"}" d="M${x1},${yv} H${x2}" stroke="${k.vl}"/>
+          <path class="pipe ${on ? "" : "off"}" d="M${x1},${yr} H${x2}" stroke="${k.rl}"/>
+          ${on ? `<path class="dots" d="M${x1},${yv} H${x2}"/><path class="dots rev" d="M${x1},${yr} H${x2}"/>` : ""}`;
+      }
+      let pump = "";
+      if (it.pump) {
+        const pOn = this.isOn(it.pump);
+        const px = (vx1 + vx2) / 2;
+        const py = cy - GAP;
+        const pr = C ? 10 : 13;
+        pump = `<g class="click" data-more="${esc(it.pump)}">
+          <circle cx="${px}" cy="${py}" r="${pr}" fill="var(--card-background-color, #fff)" stroke="${pOn ? k.vl : IDLE}" stroke-width="2.5"/>
+          ${this.ico(px - pr * 0.75, py - pr * 0.75, pr * 1.5, "mdi:pump", pOn ? k.vl : "var(--secondary-text-color)", pOn ? "spin" : "")}</g>`;
+      }
+      const tx = bx + (sideL ? 14 : 10) + BADGE + (C ? 6 : 10);
+      const bcx = bx + (sideL ? 14 : 10) + BADGE / 2;
+      const flame = /^(ko_|brennraum|we1_|kessel)/.test(String(it.role || ""));
+      return `${pipes}${pump}
+        <g class="click" data-more="${esc(it.role)}">
+          <rect x="${bx}" y="${cy - BH / 2}" width="${BW}" height="${BH}" rx="14" fill="var(--secondary-background-color)"/>
+          ${on ? this.edgeArc(bx, cy - BH / 2, BW, BH, 14, side, k.edge, 4, C ? 12 : 16) : ""}
+          <circle cx="${bcx}" cy="${cy}" r="${BADGE / 2}" fill="${on ? k.badge : IDLE}" fill-opacity="${on ? 0.15 : 0.25}"/>
+          ${this.ico(bcx - IC / 2, cy - IC / 2, IC, it.icon, on ? k.badge : "var(--secondary-text-color)", on && flame ? "fk" : "")}
+          <text x="${tx}" y="${cy - (it.sub ? 12 : 6)}" font-size="${C ? 11 : 13}" class="sub">${esc(short(it.name))}</text>
+          <text x="${tx}" y="${cy + (it.sub ? 8 : 14)}" font-size="${C ? 16 : 21}" font-weight="500">${esc(it.val)}</text>
+          ${it.sub ? `<text x="${tx}" y="${cy + (C ? 21 : 25)}" class="sub" font-size="${C ? 10 : 11.5}">${esc(short(it.sub))}</text>` : ""}
+        </g>`;
+    };
+
+    const layers = [
+      ["puffer_oben", this.num("puffer_oben"), 0.14],
+      ["puffer_mitte", this.num("puffer_mitte"), 0.5],
+      ["puffer_unten", this.num("puffer_unten"), 0.86],
+    ].filter(([r]) => this.has(r));
+    const stops = layers.length
+      ? layers.map(([, t, o]) => `<stop offset="${o}" stop-color="${brunnerTemp(t)}"/>`).join("")
+      : `<stop offset="0" stop-color="${IDLE}"/>`;
+    const pill = ([role, , o]) => {
+      const y = tank.y + tank.h * o;
+      const pw = Math.min(tank.w - (C ? 8 : 24), C ? 58 : 84);
+      return `<g class="click" data-more="${role}">
+        <rect x="${W / 2 - pw / 2}" y="${y - 13}" width="${pw}" height="26" rx="13" fill="rgba(0,0,0,.28)"/>
+        <text x="${W / 2}" y="${y + 5.5}" text-anchor="middle" font-size="${C ? 13 : 16}" font-weight="700" style="fill:#fff">${esc(this.fmt(role, 0))}</text></g>`;
+    };
+    const vals = layers.map(([, t]) => t).filter((t) => t != null);
+    const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+    const charge = avg != null ? Math.max(0, Math.min(100, ((avg - CHARGE_EMPTY) / (CHARGE_FULL - CHARGE_EMPTY)) * 100)) : null;
+    const p = this.num("druck");
+    const pBad = p != null && (p < 1.0 || p > 2.5);
+    const top = [];
+    if (this.has("aussen")) top.push(`<tspan class="click" data-more="aussen">${tr(h, "outdoor")} ${esc(this.fmt("aussen"))}</tspan>`);
+    if (this.has("druck")) top.push(`<tspan class="click" data-more="druck"${pBad ? ` style="fill:#e53935;font-weight:600"` : ""}>${tr(h, "pressure")} ${esc(this.fmt("druck"))}${pBad ? (de ? " !" : " !") : ""}</tspan>`);
+    return this.svgBox(W, H, `
+        <defs>
+          <linearGradient id="g${uid}" x1="0" y1="0" x2="0" y2="1">${stops}</linearGradient>
+          <linearGradient id="s${uid}" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".3" stop-color="#fff" stop-opacity=".25"/>
+            <stop offset=".55" stop-color="#fff" stop-opacity="0"/></linearGradient>
+        </defs>
+        <text x="${W / 2}" y="16" text-anchor="middle" class="sub" font-size="${C ? 12 : 14}" style="white-space:pre">${top.join("<tspan>   ·   </tspan>")}</text>
+        ${left.map((it, i) => row(it, i, left.length, "l")).join("")}
+        ${right.map((it, i) => row(it, i, right.length, "r")).join("")}
+        <g class="click" data-more="${layers[0]?.[0] || "puffer_oben"}">
+          <rect x="${tank.x}" y="${tank.y}" width="${tank.w}" height="${tank.h}" rx="${tank.w / 2}" fill="url(#g${uid})" stroke="rgba(0,0,0,.08)" stroke-width="3"/>
+          <rect x="${tank.x}" y="${tank.y}" width="${tank.w}" height="${tank.h}" rx="${tank.w / 2}" fill="url(#s${uid})"/>
+        </g>
+        ${layers.map(pill).join("")}
+        <text x="${W / 2}" y="${tank.y + tank.h + 20}" text-anchor="middle" class="sub" font-size="${C ? 12 : 13}">${tr(h, "buffer")}${charge != null ? ` · ${charge.toFixed(0)} % ${de ? "geladen" : "charged"}` : ""}${avg != null && !C ? ` · Ø ${avg.toFixed(0)} °C` : ""}</text>
+      `);
+  }
+
+  _note() {
+    if (this._config.hide_note) return "";
+    const de = isDe(this._hass);
+    return `<div class="selfmade"><ha-icon icon="mdi:home-assistant"></ha-icon>${de ? "Selfmade für Home Assistant · Farben nach dem Brunner-Hydraulikschema" : "Self-made for Home Assistant · colours after the Brunner hydraulic scheme"}</div>`;
+  }
 
   getCardSize() {
     return 6;
@@ -1087,7 +1243,8 @@ class BrunnerAnlageCard extends BrunnerBaseCard {
     const H = tank.y + tank.h + 30;
     const uid = Math.random().toString(36).slice(2, 8);
     const HOT = "var(--error-color, #e53935)";
-    const GEN = "#ff7043";
+    const brunner = this._look() === "brunner";
+    const GEN = brunner ? BRUNNER.vl : "#ff7043";
     const IDLE = "var(--disabled-color, #bdbdbd)";
 
     const box = (it, i, m, side) => {
@@ -1171,8 +1328,8 @@ class BrunnerAnlageCard extends BrunnerBaseCard {
     ].filter(Boolean);
     return `
       ${this.header(title, "mdi:water-boiler")}
-      <div class="wide"><div class="pic">
-      ${this.svgBox(W, H, `
+      <div class="wide${brunner ? " sch" : ""}"><div class="pic">
+      ${brunner ? this._schemaPic(side.length > 0) : this.svgBox(W, H, `
         <defs>
           <linearGradient id="g${uid}" x1="0" y1="0" x2="0" y2="1">${stops}</linearGradient>
           <linearGradient id="s${uid}" x1="0" y1="0" x2="1" y2="0">
@@ -1191,7 +1348,7 @@ class BrunnerAnlageCard extends BrunnerBaseCard {
         <text x="${W / 2}" y="${tank.y + tank.h + 18}" text-anchor="middle" class="sub" font-size="12">${tr(h, "buffer")}${avg != null ? ` · Ø ${avg.toFixed(0)} °C` : ""}</text>
       `)}</div>
       ${side.length ? `<div class="side"><div class="grid2">${side.join("")}</div></div>` : ""}
-      </div>`;
+      </div>${brunner ? this._note() : ""}`;
   }
 }
 
@@ -1199,6 +1356,7 @@ class BrunnerAnlageCard extends BrunnerBaseCard {
    Gleiche Rollen und Erkennung wie die Anlagen-Karte, gezeichnet wie im Brunner-Hydraulikschema:
    Vorlauf weinrot, Ruecklauf dunkelblau, Warmwasser orange, Solar gelb, Puffer mit dem Brunner-Verlauf.
    Weisse Punkte laufen, solange Waerme fliesst; Pumpen drehen sich, solange sie laufen. */
+const BRUNNER_LOOK_CSS = `:host { --br-red:#ee312e; --br-red-soft:rgba(238,49,46,.12); }`;
 const BRUNNER = { vl: "#a50021", rl: "#1f477d", ww: "#ea700d", kw: "#0070c0", solar: "#ffc000", wt: "#009900", bhz: "#644d3d" };
 const BRUNNER_STOPS = [
   [20, [0, 112, 191]],
@@ -1224,143 +1382,9 @@ function brunnerTemp(t) {
 class BrunnerSchemaCard extends BrunnerAnlageCard {
   static cardKey = "schema";
 
-  css() {
-    return `
-      .sch .pipe { fill:none; stroke-width:5; stroke-linecap:round; }
-      .sch .pipe.off { opacity:.28; }
-      .sch .dots { fill:none; stroke:#fff; stroke-width:2.2; stroke-linecap:round; stroke-dasharray:1.5 12; animation: brdots 1.1s linear infinite; }
-      .sch .dots.rev { animation-direction: reverse; }
-      @keyframes brdots { to { stroke-dashoffset:-27; } }
-      .sch .fk { animation: brfk .45s ease-in-out infinite alternate; transform-origin:50% 85%; }
-      @keyframes brfk { to { transform: scale(.86,1.1); } }
-      .selfmade { display:flex; align-items:center; justify-content:flex-end; gap:4px; margin-top:6px; font-size:.75em; color: var(--secondary-text-color); opacity:.8; }
-      .selfmade ha-icon { --mdc-icon-size:14px; }
-      @media (prefers-reduced-motion: reduce) { .sch .dots, .sch .fk, .sch .spin { animation:none; } }`;
-  }
-
   body() {
-    const h = this._hass;
-    const de = isDe(h);
-    const { left, right } = this._items();
-    const C = !!this._compact;
-    const n = Math.max(left.length, right.length, 3);
-    const W = C ? 420 : 900;
-    const BW = C ? 150 : 236;
-    const BH = C ? 56 : 66;
-    const PITCH = C ? 70 : 84;
-    const TOP = 34;
-    const TW = C ? 66 : 120;
-    const tank = { x: W / 2 - TW / 2, y: TOP, w: TW, h: n * PITCH - 14 };
-    const H = tank.y + tank.h + 30;
-    const uid = Math.random().toString(36).slice(2, 8);
-    const IDLE = "var(--disabled-color, #bdbdbd)";
-    const GAP = C ? 6 : 8; // halber Abstand Vorlauf/Ruecklauf
-    const IC = C ? 20 : 24;
-    const BADGE = C ? 30 : 40;
-    const short = (txt) => (C ? String(txt).replace("Wärmeerzeuger", "Erzeuger").replace("Heat generator", "Generator").replace(/^Rücklauf /, "RL ").replace(/^Return /, "RL ") : txt);
-
-    const kindOf = (it, sideL) => {
-      const r = String(it.role || "");
-      if (r.startsWith("solar")) return { vl: BRUNNER.solar, rl: BRUNNER.rl, edge: BRUNNER.solar, badge: "#8a6a00" };
-      if (r.startsWith("heizstab")) return { vl: BRUNNER.vl, rl: BRUNNER.rl, edge: "#9e9e9e", badge: "#616161", power: true };
-      if (r.startsWith("ww")) return { vl: BRUNNER.ww, rl: BRUNNER.kw, edge: BRUNNER.ww, badge: "#b5530a" };
-      return sideL ? { vl: BRUNNER.vl, rl: BRUNNER.rl, edge: BRUNNER.vl, badge: BRUNNER.vl } : { vl: BRUNNER.vl, rl: BRUNNER.rl, edge: BRUNNER.rl, badge: BRUNNER.rl };
-    };
-
-    const row = (it, i, m, side) => {
-      const sideL = side === "l";
-      const k = kindOf(it, sideL);
-      const cy = TOP + ((n - m) * PITCH) / 2 + i * PITCH + (BH - 14) / 2 + 7;
-      const bx = sideL ? 4 : W - 4 - BW;
-      const x1 = sideL ? bx + BW : tank.x + tank.w;
-      const x2 = sideL ? tank.x : bx;
-      const on = !!it.active;
-      let pipes;
-      if (k.power) {
-        // Heizstab: Strom statt Wasser, gelb gestrichelt
-        pipes = `<path d="M${x1},${cy} H${x2}" fill="none" stroke="${on ? BRUNNER.solar : IDLE}" stroke-width="2.5" stroke-dasharray="7 6"/>`;
-      } else {
-        const yv = cy - GAP;
-        const yr = cy + GAP;
-        // Vorlauf fliesst vom Erzeuger zum Puffer bzw. vom Puffer zum Verbraucher (beides nach rechts), Ruecklauf zurueck
-        pipes = `
-          <path class="pipe ${on ? "" : "off"}" d="M${x1},${yv} H${x2}" stroke="${k.vl}"/>
-          <path class="pipe ${on ? "" : "off"}" d="M${x1},${yr} H${x2}" stroke="${k.rl}"/>
-          ${on ? `<path class="dots" d="M${x1},${yv} H${x2}"/><path class="dots rev" d="M${x1},${yr} H${x2}"/>` : ""}`;
-      }
-      let pump = "";
-      if (it.pump) {
-        const pOn = this.isOn(it.pump);
-        const px = (x1 + x2) / 2;
-        const py = cy - GAP;
-        const pr = C ? 10 : 13;
-        pump = `<g class="click" data-more="${esc(it.pump)}">
-          <circle cx="${px}" cy="${py}" r="${pr}" fill="var(--card-background-color, #fff)" stroke="${pOn ? k.vl : IDLE}" stroke-width="2.5"/>
-          ${this.ico(px - pr * 0.75, py - pr * 0.75, pr * 1.5, "mdi:pump", pOn ? k.vl : "var(--secondary-text-color)", pOn ? "spin" : "")}</g>`;
-      }
-      const tx = bx + (sideL ? 14 : 10) + BADGE + (C ? 6 : 10);
-      const bcx = bx + (sideL ? 14 : 10) + BADGE / 2;
-      const flame = /^(ko_|brennraum|we1_|kessel)/.test(String(it.role || ""));
-      return `${pipes}${pump}
-        <g class="click" data-more="${esc(it.role)}">
-          <rect x="${bx}" y="${cy - BH / 2}" width="${BW}" height="${BH}" rx="14" fill="var(--secondary-background-color)"/>
-          ${on ? this.edgeArc(bx, cy - BH / 2, BW, BH, 14, side, k.edge, 4, C ? 12 : 16) : ""}
-          <circle cx="${bcx}" cy="${cy}" r="${BADGE / 2}" fill="${on ? k.badge : IDLE}" fill-opacity="${on ? 0.15 : 0.25}"/>
-          ${this.ico(bcx - IC / 2, cy - IC / 2, IC, it.icon, on ? k.badge : "var(--secondary-text-color)", on && flame ? "fk" : "")}
-          <text x="${tx}" y="${cy - (it.sub ? 12 : 6)}" font-size="${C ? 11 : 13}" class="sub">${esc(short(it.name))}</text>
-          <text x="${tx}" y="${cy + (it.sub ? 8 : 14)}" font-size="${C ? 16 : 21}" font-weight="500">${esc(it.val)}</text>
-          ${it.sub ? `<text x="${tx}" y="${cy + (C ? 21 : 25)}" class="sub" font-size="${C ? 10 : 11.5}">${esc(short(it.sub))}</text>` : ""}
-        </g>`;
-    };
-
-    const layers = [
-      ["puffer_oben", this.num("puffer_oben"), 0.14],
-      ["puffer_mitte", this.num("puffer_mitte"), 0.5],
-      ["puffer_unten", this.num("puffer_unten"), 0.86],
-    ].filter(([r]) => this.has(r));
-    const stops = layers.length
-      ? layers.map(([, t, o]) => `<stop offset="${o}" stop-color="${brunnerTemp(t)}"/>`).join("")
-      : `<stop offset="0" stop-color="${IDLE}"/>`;
-    const pill = ([role, , o]) => {
-      const y = tank.y + tank.h * o;
-      const pw = Math.min(tank.w - (C ? 8 : 24), C ? 58 : 84);
-      return `<g class="click" data-more="${role}">
-        <rect x="${W / 2 - pw / 2}" y="${y - 13}" width="${pw}" height="26" rx="13" fill="rgba(0,0,0,.28)"/>
-        <text x="${W / 2}" y="${y + 5.5}" text-anchor="middle" font-size="${C ? 13 : 16}" font-weight="700" style="fill:#fff">${esc(this.fmt(role, 0))}</text></g>`;
-    };
-    const vals = layers.map(([, t]) => t).filter((t) => t != null);
-    const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
-    const charge = avg != null ? Math.max(0, Math.min(100, ((avg - CHARGE_EMPTY) / (CHARGE_FULL - CHARGE_EMPTY)) * 100)) : null;
-    const p = this.num("druck");
-    const pBad = p != null && (p < 1.0 || p > 2.5);
-    const top = [];
-    if (this.has("aussen")) top.push(`<tspan class="click" data-more="aussen">${tr(h, "outdoor")} ${esc(this.fmt("aussen"))}</tspan>`);
-    if (this.has("druck")) top.push(`<tspan class="click" data-more="druck"${pBad ? ` style="fill:#e53935;font-weight:600"` : ""}>${tr(h, "pressure")} ${esc(this.fmt("druck"))}${pBad ? (de ? " !" : " !") : ""}</tspan>`);
-    const title = this._config.title || this._dev?.name || (de ? "Anlagenbild" : "System diagram");
-    const note = this._config.hide_note
-      ? ""
-      : `<div class="selfmade"><ha-icon icon="mdi:home-assistant"></ha-icon>${de ? "Selfmade für Home Assistant · Farben nach dem Brunner-Hydraulikschema" : "Self-made for Home Assistant · colours after the Brunner hydraulic scheme"}</div>`;
-    return `
-      ${this.header(title, "mdi:water-boiler")}
-      <div class="sch">
-      ${this.svgBox(W, H, `
-        <defs>
-          <linearGradient id="g${uid}" x1="0" y1="0" x2="0" y2="1">${stops}</linearGradient>
-          <linearGradient id="s${uid}" x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".3" stop-color="#fff" stop-opacity=".25"/>
-            <stop offset=".55" stop-color="#fff" stop-opacity="0"/></linearGradient>
-        </defs>
-        <text x="${W / 2}" y="16" text-anchor="middle" class="sub" font-size="${C ? 12 : 14}" style="white-space:pre">${top.join("<tspan>   ·   </tspan>")}</text>
-        ${left.map((it, i) => row(it, i, left.length, "l")).join("")}
-        ${right.map((it, i) => row(it, i, right.length, "r")).join("")}
-        <g class="click" data-more="${layers[0]?.[0] || "puffer_oben"}">
-          <rect x="${tank.x}" y="${tank.y}" width="${tank.w}" height="${tank.h}" rx="${tank.w / 2}" fill="url(#g${uid})" stroke="rgba(0,0,0,.08)" stroke-width="3"/>
-          <rect x="${tank.x}" y="${tank.y}" width="${tank.w}" height="${tank.h}" rx="${tank.w / 2}" fill="url(#s${uid})"/>
-        </g>
-        ${layers.map(pill).join("")}
-        <text x="${W / 2}" y="${tank.y + tank.h + 20}" text-anchor="middle" class="sub" font-size="${C ? 12 : 13}">${tr(h, "buffer")}${charge != null ? ` · ${charge.toFixed(0)} % ${de ? "geladen" : "charged"}` : ""}${avg != null && !C ? ` · Ø ${avg.toFixed(0)} °C` : ""}</text>
-      `)}
-      </div>${note}`;
+    const de = isDe(this._hass);
+    return `${this.header(this._dev?.name || (de ? "Anlagenbild" : "System diagram"), "mdi:water-boiler")}<div class="sch">${this._schemaPic()}</div>${this._note()}`;
   }
 }
 
@@ -3911,6 +3935,12 @@ class BrunnerPanel extends HTMLElement {
     // auch direkt auf die Karte: deren eigene Vorgaben (:host { --br-red }) schlagen sonst die geerbten
     const card = cell.querySelector(":scope > :not(.tool)");
     if (card) {
+      const lk = st.look === "brunner" ? "brunner" : "";
+      if ((card._brLook || "") !== lk) {
+        card._brLook = lk;
+        card._sig = null;
+        card._update?.();
+      }
       if (card._brVars) for (const k of card._brVars) card.style.removeProperty(k);
       card._brVars = Object.keys(vars);
     }
@@ -4153,7 +4183,16 @@ class BrunnerPanel extends HTMLElement {
       (p) => `<button class="preset" data-d="preset" data-key="${p.key}"><span>${esc(de ? p.de : p.en)}</span>
         <span class="sw">${["page_bg", "bg", "tile", "accent", "text"].map((k) => `<span style="background:${esc(p.st[k] || "var(--card-background-color)")}"></span>`).join("")}</span></button>`
     ).join("");
-    return `<h4>${de ? "Vorlagen" : "Presets"}</h4><div class="presets">${presets}</div>
+    return `<h4>${de ? "Darstellung" : "Look"}</h4>
+      <div class="f"><label>${de ? "Darstellung" : "Look"}</label><div class="in"><select data-f="look" data-k="sel">
+        ${theme
+          ? `<option value="default" ${st.look !== "brunner" ? "selected" : ""}>${de ? "Standard (Home Assistant)" : "Default (Home Assistant)"}</option>`
+          : `<option value="default" ${!st.look ? "selected" : ""}>${de ? "wie „Design für alle Karten“" : "as “Design for all cards”"}</option>
+             <option value="ha" ${st.look === "ha" ? "selected" : ""}>${de ? "Standard (Home Assistant)" : "Default (Home Assistant)"}</option>`}
+        <option value="brunner" ${st.look === "brunner" ? "selected" : ""}>${de ? "Brunner-Farben" : "Brunner colours"}</option>
+      </select></div></div>
+      <div class="hint">${de ? "Brunner-Farben: Anlagenbild wie im Brunner-Hydraulikschema (Vorlauf rot, Rücklauf blau), Puffer und Temperaturen im Brunner-Verlauf." : "Brunner colours: system diagram like the Brunner hydraulic scheme, buffer and temperatures in the Brunner gradient."}</div>
+      <h4>${de ? "Vorlagen" : "Presets"}</h4><div class="presets">${presets}</div>
       <h4>${de ? "Farben" : "Colours"}</h4>
       ${COLOR_FIELDS.map(([k, d, e]) => this._colorRow(k, d, e, st[k])).join("")}
       ${theme ? THEME_COLOR_FIELDS.map(([k, d, e]) => this._colorRow(k, d, e, st[k])).join("") : ""}
@@ -4302,8 +4341,8 @@ class BrunnerPanel extends HTMLElement {
       if (a === "preset") {
         const p = PRESETS.find((x) => x.key === el.dataset.key);
         // Vorlage aendert Farben und Formen, nicht die Kachelgroessen
-        const { tiles, tile_sizes } = dl.w.style;
-        dl.w.style = { ...p.st, ...(tiles != null ? { tiles } : {}), ...(tile_sizes ? { tile_sizes } : {}) };
+        const { tiles, tile_sizes, look } = dl.w.style;
+        dl.w.style = { ...p.st, ...(tiles != null ? { tiles } : {}), ...(tile_sizes ? { tile_sizes } : {}), ...(look ? { look } : {}) };
         if (!dl.theme) for (const k of ["page_bg", "temp_cold", "temp_mid", "temp_warm", "temp_hot"]) delete dl.w.style[k];
         const main = this.shadowRoot.querySelector(".box main");
         const scroll = main.scrollTop;

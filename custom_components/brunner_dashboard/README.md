@@ -106,6 +106,22 @@ Seite von selbst um. Im Expertenmodus lassen sich Geräte ohne Werte trotzdem ei
   die Karte „Brunner eigene Karte (Studio)“ bzw. YAML `type: custom:brunner-design-card` mit `design: <ID>`.
 - Alarmglocken, Schalter und Stellwerte funktionieren wie in den fertigen Brunner-Karten.
 
+## Darstellung je Karte: Standard oder Brunner-Farben (ab 1.16.1)
+
+Jede Brunner-Karte kann jetzt zwischen zwei Darstellungen wechseln:
+
+- **Standard (Home Assistant):** wie bisher.
+- **Brunner-Farben:** Farben des Brunner-Hydraulikschemas. Das Anlagenbild zeichnet Vorlauf weinrot und Rücklauf dunkelblau mit laufenden Flusspunkten, die Kacheln daneben bleiben. Puffer und alle Temperaturen nutzen den Brunner-Verlauf von Blau über Violett nach Rot, Schalter und Akzente das Brunner-Rot.
+
+So stellst du es ein (Expertenmodus im Brunner-Panel):
+
+- **Eine Karte:** Pinsel-Symbol an der Karte („Karte gestalten“) → „Darstellung“. Zur Wahl stehen „wie Design für alle Karten“, „Standard (Home Assistant)“ und „Brunner-Farben“.
+- **Alle Karten:** „Design für alle Karten“ → „Darstellung“.
+
+Die Vorschau wechselt sofort, gespeichert wird mit „Übernehmen“. In normalen Dashboards geht es per YAML mit `look: brunner` an jeder Brunner-Karte.
+
+Außerdem: Im Anlagenbild in Brunner-Farben laufen die Leitungen jetzt bis unter den Puffer und schließen auch an dessen Rundung sauber an.
+
 ## Anlagenbild in Brunner-Farben und neue Studio-Bausteine (ab 1.16.0)
 
 **Neue Karte `custom:brunner-schema-card` – „Brunner Anlagenbild (Brunner-Farben)“**

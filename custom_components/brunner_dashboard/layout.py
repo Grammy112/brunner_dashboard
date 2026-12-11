@@ -46,7 +46,7 @@ STYLE_NUMBERS = {
 _TILE_KEY = re.compile(r"^[a-z0-9-]{1,40}$")
 TILE_SIZE_RANGE = (50, 250)
 TILE_SIZE_MAX = 60
-STYLE_CHOICES = {"shadow": ("default", "none", "soft", "strong")}
+STYLE_CHOICES = {"shadow": ("default", "none", "soft", "strong"), "look": ("ha", "brunner")}
 
 
 class LayoutError(ValueError):

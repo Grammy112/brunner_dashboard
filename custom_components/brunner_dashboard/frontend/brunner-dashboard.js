@@ -18,7 +18,7 @@
  * Strategie:            strategy: { type: custom:brunner, devices: [...], overview: true, history_hours: 24 }
  */
 
-const VERSION = "1.17.1";
+const VERSION = "1.17.2";
 
 /* ------------------------------------------------------------------ Daten */
 let _cfg = null;
@@ -502,6 +502,9 @@ class BrunnerBaseCard extends HTMLElement {
       }),
       ALARMS.ver,
       this._pufferSig(),
+      // Kessel-Brennraum (Erzeuger "in Betrieb") und eigene Fuehler (Ersatz aus der Heizzentrale)
+      (this._data.devices || []).map((d) => d.type === "kessel" && this._hass.states[d.entities?.brennraum]?.state),
+      Object.values(dev?.entities || {}).map((e) => BAD.has(this._hass.states[e]?.state)),
       !!this._hass.user?.is_admin,
       Object.values(roles).flatMap((e) => alarmsFor(e).map((a) => this._hass.states[a.alarm_entity]?.state)),
     ]);
@@ -533,7 +536,21 @@ class BrunnerBaseCard extends HTMLElement {
 
   _roleMap() {
     const silo = this._dev?.silo?.entity ? { silo: this._dev.silo.entity } : {};
-    return { ...(this._dev?.entities || {}), ...silo, ...(this._config.entities || {}) };
+    return { ...(this._dev?.entities || {}), ...this._fallbackRoles(), ...silo, ...(this._config.entities || {}) };
+  }
+
+  /* Am Kessel nicht angeschlossene Fuehler (Aussen, Heizkreis-Vorlauf, Warmwasser) aus der Heizzentrale
+     derselben Anlage nehmen, solange der eigene Sensor keinen Wert hat. */
+  _fallbackRoles() {
+    if (this._dev?.type !== "kessel" || ["werte", "bedienung"].includes(this.constructor.cardKey)) return {};
+    const bhz = (this._data?.devices || []).find((d) => d.type === "bhz");
+    if (!bhz?.entities) return {};
+    const own = this._dev.entities || {};
+    const ok = (e) => !!e && !!this._hass.states[e] && !BAD.has(this._hass.states[e].state);
+    const out = {};
+    for (const [role, from] of [["aussen", "aussen"], ["hk1_vl", "hk1_vl"], ["hk2_vl", "hk2_vl"], ["ww", "ww_vl"]])
+      if (!ok(own[role]) && ok(bhz.entities[from])) out[role] = bhz.entities[from];
+    return out;
   }
 
   /* Pellet-/Gewichtswerte einheitlich in kg (Server liefert kg, t oder ohne Einheit) */
@@ -1285,7 +1302,9 @@ class BrunnerAnlageCard extends BrunnerBaseCard {
     const ks = (this._data?.devices || []).filter((d) => d.type === "kessel" && devHasData(this._hass, d));
     if (ks.length !== 1) return null;
     const fam = FAM[String(ks[0].group || "").split("_")[0]];
-    return { name: ks[0].name, type: fam ? (de ? fam[0] : fam[1]) : "", icon: fam ? fam[2] : "mdi:fire" };
+    const bs = this._hass.states[ks[0].entities?.brennraum];
+    const t = bs && !BAD.has(bs.state) ? parseFloat(bs.state) : NaN;
+    return { name: ks[0].name, type: fam ? (de ? fam[0] : fam[1]) : "", icon: fam ? fam[2] : "mdi:fire", burning: t > 80 };
   }
 
   _items() {
@@ -1317,10 +1336,15 @@ class BrunnerAnlageCard extends BrunnerBaseCard {
         item.name = we.name;
         item.icon = we.icon;
         item.sub = [isDe(h) ? "Erzeuger 1" : "Generator 1", we.type].filter(Boolean).join(" · ");
+        // ohne Waermemengenzaehler meldet die Heizzentrale 0 kW, auch wenn der Kessel brennt
+        if (!item.active && we.burning) {
+          item.active = true;
+          item.val = isDe(h) ? "in Betrieb" : "running";
+        }
       }
       left.push(item);
     }
-    if (this.has("kessel") && !left.length)
+    if (this.num("kessel") != null && !left.length)
       left.push({ name: tr(h, "kessel"), icon: "mdi:fire", val: this.fmt("kessel"), role: "kessel", active: false });
     for (const n of [1, 2]) {
       if (!this.has(`hk${n}_vl`) && !this.has(`hk${n}_pumpe`)) continue;
@@ -1440,7 +1464,8 @@ class BrunnerAnlageCard extends BrunnerBaseCard {
       charge != null ? this.tileX({ l: de ? "Puffer geladen" : "Buffer charge", x: `${charge.toFixed(0)} %`, sub: this.bufferSub(buf),
         icon: charge < 25 ? "mdi:battery-low" : charge < 60 ? "mdi:battery-medium" : "mdi:battery-high", color: tempColor(buf.avg),
         viz: this.vizArc(charge, 0, 100, tempColor(buf.avg)) }) : "",
-      left.length ? this.tileX({ l: de ? "Erzeugung" : "Generation", x: kw(genKw),
+      left.length ? this.tileX({ l: de ? "Erzeugung" : "Generation",
+        x: genKw > 0.05 || !left.some((i) => i.active) ? kw(genKw) : de ? "in Betrieb" : "running",
         sub: left.filter((i) => i.active).map((i) => i.name).join(", ") || (de ? "keine aktiv" : "none active"),
         icon: "mdi:fire", color: GEN, viz: this.vizBar(genKw, 10, [[0, GEN]], "kW") }) : "",
       useKw ? this.tileX({ l: de ? "Verbrauch" : "Consumption", x: kw(useKw), icon: "mdi:radiator", color: useKw >= 6 ? "#e53935" : useKw >= 3 ? "#fb8c00" : "#1e88e5",
@@ -1452,7 +1477,7 @@ class BrunnerAnlageCard extends BrunnerBaseCard {
       this.has("druck") ? this.tileX({ l: tr(h, "pressure"), x: esc(this.fmt("druck")), role: "druck", icon: "mdi:gauge", color: pCol || undefined,
         sub: p == null ? "" : p < 1.0 ? (de ? "zu niedrig" : "too low") : p > 2.5 ? (de ? "zu hoch" : "too high") : p < 1.3 || p > 2.2 ? (de ? "prüfen" : "check") : "ok",
         viz: this.vizArc(p, 0, 3, null, [[0, 1.0, "#e53935"], [1.0, 1.3, "#fb8c00"], [1.3, 2.2, "#43a047"], [2.2, 2.5, "#fb8c00"], [2.5, 3, "#e53935"]]) }) : "",
-      this.has("kessel") ? this.tileX({ l: this.roleName("kessel"), x: esc(this.fmt("kessel")), role: "kessel",
+      this.num("kessel") != null ? this.tileX({ l: this.roleName("kessel"), x: esc(this.fmt("kessel")), role: "kessel",
         icon: "mdi:thermometer-water", color: tempColor(this.num("kessel")), viz: this.vizThermo(this.num("kessel"), 20, 90) }) : "",
     ].filter(Boolean);
     return `

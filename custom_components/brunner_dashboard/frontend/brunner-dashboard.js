@@ -18,7 +18,7 @@
  * Strategie:            strategy: { type: custom:brunner, devices: [...], overview: true, history_hours: 24 }
  */
 
-const VERSION = "1.17.0";
+const VERSION = "1.17.1";
 
 /* ------------------------------------------------------------------ Daten */
 let _cfg = null;
@@ -1713,7 +1713,8 @@ class BrunnerPufferDialog extends HTMLElement {
   }
 
   _preview() {
-    return this._card._pufferSvg ? this._card._pufferSvg(this._card.bufferState(this._payload())) : "";
+    // Zeichnung der Puffer-Karte, auch wenn der Dialog aus einer anderen Karte geoeffnet wurde
+    return BrunnerPufferCard.prototype._pufferSvg.call(this._card, this._card.bufferState(this._payload()));
   }
 
   _body() {

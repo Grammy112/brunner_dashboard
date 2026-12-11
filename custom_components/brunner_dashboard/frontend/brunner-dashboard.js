@@ -18,7 +18,7 @@
  * Strategie:            strategy: { type: custom:brunner, devices: [...], overview: true, history_hours: 24 }
  */
 
-const VERSION = "1.17.3";
+const VERSION = "1.17.4";
 
 /* ------------------------------------------------------------------ Daten */
 let _cfg = null;
@@ -1635,7 +1635,7 @@ class BrunnerPufferCard extends BrunnerBaseCard {
     const head = this.withGear(this.header(tr(h, "buffer"), "mdi:storage-tank"));
     if (!rows.length) return `${head}<div class="hint">${tr(h, "noRoles")}</div>`;
     const buf = this.bufferState();
-    const extra = ["kessel", "ww", "ww_soll"].filter((r) => this.has(r));
+    const extra = ["kessel", "ww", "ww_soll"].filter((r) => this.num(r) != null);
     const dot = (t) => `<span style="width:12px;height:12px;border-radius:50%;background:${tempColor(t)}"></span>`;
     const multi = (buf?.tanks.length || 1) > 1;
     const own = (buf?.tanks || []).slice(1).filter((t) => t.map);
@@ -2519,8 +2519,10 @@ class BrunnerErtraegeCard extends BrunnerBaseCard {
       return `${this.header(title, "mdi:grain")}${this._bars(rows, max)}`;
     }
     title = de ? "Erträge & Verbräuche" : "Yields & consumption";
+    // Quellen ohne Waermemengenzaehler (in keinem Zeitraum je > 0) weglassen
+    const measured = (s) => periods.some((p) => (this.num(`${s.key}_${p.key}`) ?? 0) > 0);
     rows = this._data.energy.sources
-      .filter((s) => this.has(`${s.key}_${period}`))
+      .filter((s) => this.has(`${s.key}_${period}`) && measured(s))
       .map((s) => ({
         role: `${s.key}_${period}`,
         name: de ? s.de : s.en,
@@ -2537,8 +2539,8 @@ class BrunnerErtraegeCard extends BrunnerBaseCard {
     return `
       ${this.header(title, "mdi:chart-bar")}
       ${chips}
-      ${gen.length ? `<div class="muted" style="margin:4px 0">${tr(h, "gen")} · ${sum(true).toFixed(1)} kWh</div>${this._bars(gen, max)}` : ""}
-      ${use.length ? `<div class="muted" style="margin:10px 0 4px">${tr(h, "use")} · ${sum(false).toFixed(1)} kWh</div>${this._bars(use, max)}` : ""}`;
+      ${gen.length ? `<div class="muted" style="margin:4px 0">${tr(h, "gen")} · ${esc(this.fmtKwh(sum(true)))}</div>${this._bars(gen, max)}` : ""}
+      ${use.length ? `<div class="muted" style="margin:10px 0 4px">${tr(h, "use")} · ${esc(this.fmtKwh(sum(false)))}</div>${this._bars(use, max)}` : ""}`;
   }
 
   _bars(rows, max) {

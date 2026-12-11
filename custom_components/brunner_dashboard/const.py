@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "brunner_dashboard"
 SOURCE_DOMAIN: Final = "brunner_modbus"
-VERSION: Final = "1.17.3"
+VERSION: Final = "1.17.4"
 
 SUBENTRY_DEVICE: Final = "device"
 

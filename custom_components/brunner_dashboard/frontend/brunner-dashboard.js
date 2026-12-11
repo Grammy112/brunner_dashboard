@@ -18,7 +18,7 @@
  * Strategie:            strategy: { type: custom:brunner, devices: [...], overview: true, history_hours: 24 }
  */
 
-const VERSION = "1.16.1";
+const VERSION = "1.16.2";
 
 /* ------------------------------------------------------------------ Daten */
 let _cfg = null;
@@ -976,16 +976,22 @@ class BrunnerBaseCard extends HTMLElement {
     return this._config?.look || this._brLook || "";
   }
 
-  _render() {
+  /* Zeichnet mit der gewaehlten Darstellung: Brunner-Temperaturverlauf nur waehrend des Zeichnens dieser Karte.
+     wrap = false: body() liefert eigene ha-card-Elemente (Kessel-Karte) */
+  _paint(wrap = true) {
     const b = this._look() === "brunner";
-    // Temperaturfarben fuer diese Karte auf den Brunner-Verlauf stellen (nur waehrend des Zeichnens)
     const keep = b ? TEMP_STOPS.map(([t, c]) => [t, [...c]]) : null;
     if (b) BRUNNER_STOPS.forEach(([t, c], i) => { TEMP_STOPS[i][0] = t; TEMP_STOPS[i][1] = [...c]; });
     try {
-      this.shadowRoot.innerHTML = `<style>${BASE_CSS}${b ? BRUNNER_LOOK_CSS : ""}${this.css()}</style><ha-card>${this.body()}</ha-card>`;
+      const body = this.body();
+      this.shadowRoot.innerHTML = `<style>${BASE_CSS}${b ? BRUNNER_LOOK_CSS : ""}${this.css()}</style>${wrap ? `<ha-card>${body}</ha-card>` : body}`;
     } finally {
       if (keep) keep.forEach(([t, c], i) => { TEMP_STOPS[i][0] = t; TEMP_STOPS[i][1] = c; });
     }
+  }
+
+  _render() {
+    this._paint(true);
   }
 
   body() {
@@ -1356,7 +1362,13 @@ class BrunnerAnlageCard extends BrunnerBaseCard {
    Gleiche Rollen und Erkennung wie die Anlagen-Karte, gezeichnet wie im Brunner-Hydraulikschema:
    Vorlauf weinrot, Ruecklauf dunkelblau, Warmwasser orange, Solar gelb, Puffer mit dem Brunner-Verlauf.
    Weisse Punkte laufen, solange Waerme fliesst; Pumpen drehen sich, solange sie laufen. */
-const BRUNNER_LOOK_CSS = `:host { --br-red:#ee312e; --br-red-soft:rgba(238,49,46,.12); }`;
+const BRUNNER_LOOK_CSS = `:host { --br-red:#ee312e; --br-red-soft:rgba(238,49,46,.12); }
+  .sch .pipe { fill:none; stroke-width:5; stroke-linecap:round; }
+  .sch .pipe.off { opacity:.28; }
+  .sch .dots { fill:none; stroke:#fff; stroke-width:2.2; stroke-linecap:round; stroke-dasharray:1.5 12; animation: brdots 1.1s linear infinite; }
+  .sch .dots.rev { animation-direction: reverse; }
+  @keyframes brdots { to { stroke-dashoffset:-27; } }
+  @media (prefers-reduced-motion: reduce) { .sch .dots { animation:none; } }`;
 const BRUNNER = { vl: "#a50021", rl: "#1f477d", ww: "#ea700d", kw: "#0070c0", solar: "#ffc000", wt: "#009900", bhz: "#644d3d" };
 const BRUNNER_STOPS = [
   [20, [0, 112, 191]],
@@ -1617,7 +1629,7 @@ class BrunnerKesselCard extends BrunnerBaseCard {
   }
 
   _render() {
-    this.shadowRoot.innerHTML = `<style>${BASE_CSS}${this.css()}</style>${this.body()}`;
+    this._paint(false);
   }
 
   get fuel() {
@@ -1683,9 +1695,10 @@ class BrunnerKesselCard extends BrunnerBaseCard {
     const de = isDe(h);
     const uid = Math.random().toString(36).slice(2, 8);
     let W = 460;
+    const brunner = this._look() === "brunner";
     const IDLE = "var(--disabled-color, #bdbdbd)";
-    const HOT = "var(--error-color, #e53935)";
-    const GEN = "#ff7043";
+    const HOT = brunner ? BRUNNER.vl : "var(--error-color, #e53935)";
+    const GEN = brunner ? BRUNNER.vl : "#ff7043";
     const t = this.num("brennraum");
     const ch = this._charge();
     // Brennt? Pellet: Brennraum > 80 °C. Scheitholz ohne Brennraumfuehler: unbekannt -> ruhig darstellen.
@@ -1749,21 +1762,35 @@ class BrunnerKesselCard extends BrunnerBaseCard {
       const pumpOn = it.pump && this.isOn(it.pump);
       const PR = C ? 9 : 11;
       const PI = C ? 14 : 18;
+      // Brunner-Farben: Vorlauf/Ruecklauf als Leitungspaar (Warmwasser orange/blau), bis unter den Puffer gefuehrt
+      const ww = String(it.role).startsWith("ww");
+      const vlc = ww ? BRUNNER.ww : BRUNNER.vl;
+      const rlc = ww ? BRUNNER.kw : BRUNNER.rl;
+      const edge = brunner ? (it.active ? (ww ? BRUNNER.ww : BRUNNER.rl) : IDLE) : col;
+      const G = C ? 4 : 5;
+      const x0 = tank.x + tank.w / 2;
+      const pipes = brunner
+        ? `<path class="pipe ${it.active ? "" : "off"}" d="M${x0},${cy - G} H${bx}" stroke="${vlc}"/>
+           <path class="pipe ${it.active ? "" : "off"}" d="M${x0},${cy + G} H${bx}" stroke="${rlc}"/>
+           ${it.active ? `<path class="dots" d="M${x0},${cy - G} H${bx}"/><path class="dots rev" d="M${x0},${cy + G} H${bx}"/>` : ""}`
+        : `<path d="${path}" fill="none" stroke="var(--secondary-background-color)" stroke-width="8" stroke-linejoin="round"/>
+        <path d="${path}" fill="none" stroke="${col}" stroke-width="3" stroke-linejoin="round" class="${it.active ? "flow" : ""}"/>`;
+      const py = brunner ? cy - G : cy;
+      const pc = brunner ? vlc : HOT;
       return `
-        <path d="${path}" fill="none" stroke="var(--secondary-background-color)" stroke-width="8" stroke-linejoin="round"/>
-        <path d="${path}" fill="none" stroke="${col}" stroke-width="3" stroke-linejoin="round" class="${it.active ? "flow" : ""}"/>
+        ${pipes}
         ${
           it.pump
             ? `<g class="click" data-more="${esc(it.pump)}">
-                 <circle cx="${mx}" cy="${cy}" r="${PR}" fill="var(--card-background-color, #fff)" stroke="${pumpOn ? HOT : IDLE}" stroke-width="2"/>
-                 ${this.ico(mx - PI / 2, cy - PI / 2, PI, "mdi:pump", pumpOn ? HOT : "var(--secondary-text-color)", pumpOn ? "spin" : "")}
+                 <circle cx="${mx}" cy="${py}" r="${PR}" fill="var(--card-background-color, #fff)" stroke="${pumpOn ? pc : IDLE}" stroke-width="2"/>
+                 ${this.ico(mx - PI / 2, py - PI / 2, PI, "mdi:pump", pumpOn ? pc : "var(--secondary-text-color)", pumpOn ? "spin" : "")}
                </g>`
             : ""
         }
         <g class="click" data-more="${esc(it.role)}">
           <rect x="${bx}" y="${cy - BH / 2}" width="${BW}" height="${BH}" rx="12" fill="var(--secondary-background-color)"/>
-          ${it.active ? this.edgeArc(bx, cy - BH / 2, BW, BH, 12, "r", col) : ""}
-          ${this.ico(bx + (C ? 7 : 10), cy - IC / 2, IC, it.icon, it.active ? col : "var(--secondary-text-color)")}
+          ${it.active ? this.edgeArc(bx, cy - BH / 2, BW, BH, 12, "r", edge) : ""}
+          ${this.ico(bx + (C ? 7 : 10), cy - IC / 2, IC, it.icon, it.active ? edge : "var(--secondary-text-color)")}
           <text x="${bx + TX}" y="${cy - (it.sub ? 9 : 4)}" font-size="${C ? 11 : 12}" class="sub">${esc(it.name)}</text>
           <text x="${bx + TX}" y="${cy + (it.sub ? 8 : 13)}" font-size="${C ? 15 : 16}" font-weight="600">${esc(it.val)}</text>
           ${it.sub ? `<text x="${bx + TX}" y="${cy + 21}" class="sub" font-size="${this._compact ? 12 : 11}">${esc(it.sub)}</text>` : ""}
@@ -1828,7 +1855,7 @@ class BrunnerKesselCard extends BrunnerBaseCard {
     return `<div class="split">
       <ha-card class="pic-card">
       ${this.header(this._dev?.name || fuelName, this.fuel === "log" ? "mdi:fire" : "mdi:grain")}
-      <div class="pic">
+      <div class="pic${brunner ? " sch" : ""}">
       ${this.svgBox(W, H, `
         <defs>
           <linearGradient id="g${uid}" x1="0" y1="0" x2="0" y2="1">${stops}</linearGradient>
@@ -1837,8 +1864,12 @@ class BrunnerKesselCard extends BrunnerBaseCard {
             <stop offset=".55" stop-color="#fff" stop-opacity=".0"/></linearGradient>
         </defs>
         <text x="${W / 2}" y="14" text-anchor="middle" class="sub" font-size="12">${top.join("")}</text>
-        <path d="${genPath}" fill="none" stroke="var(--secondary-background-color)" stroke-width="8"/>
-        <path d="${genPath}" fill="none" stroke="${genCol}" stroke-width="3" class="${burning ? "flow" : ""}"/>
+        ${brunner
+          ? `<path class="pipe ${burning ? "" : "off"}" d="M${boiler.x + boiler.w},${by - 5} H${tank.x + tank.w / 2}" stroke="${BRUNNER.vl}"/>
+             <path class="pipe ${burning ? "" : "off"}" d="M${boiler.x + boiler.w},${by + 5} H${tank.x + tank.w / 2}" stroke="${BRUNNER.rl}"/>
+             ${burning ? `<path class="dots" d="M${boiler.x + boiler.w},${by - 5} H${tank.x + tank.w / 2}"/><path class="dots rev" d="M${boiler.x + boiler.w},${by + 5} H${tank.x + tank.w / 2}"/>` : ""}`
+          : `<path d="${genPath}" fill="none" stroke="var(--secondary-background-color)" stroke-width="8"/>
+        <path d="${genPath}" fill="none" stroke="${genCol}" stroke-width="3" class="${burning ? "flow" : ""}"/>`}
         <g class="click" data-more="${t != null ? "brennraum" : layers[0]?.[0] || "puffer_oben"}">
           ${this._boiler(boiler.x, boiler.y, boiler.w, boiler.h, hot, uid)}
         </g>

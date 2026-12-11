@@ -129,6 +129,10 @@ Seite von selbst um. Im Expertenmodus lassen sich Geräte ohne Werte trotzdem ei
   die Karte „Brunner eigene Karte (Studio)“ bzw. YAML `type: custom:brunner-design-card` mit `design: <ID>`.
 - Alarmglocken, Schalter und Stellwerte funktionieren wie in den fertigen Brunner-Karten.
 
+## 1.16.2
+
+- Die Darstellung „Brunner-Farben“ wirkt jetzt auch auf die Kessel-Karte (BPH Pelletheizung, Scheitholzkessel). Kessel und Heizkreise sind dort mit Vorlauf- und Rücklaufleitung verbunden, Warmwasser orange/blau, mit laufenden Flusspunkten; Puffer und Kacheln nutzen den Brunner-Verlauf.
+
 ## Darstellung je Karte: Standard oder Brunner-Farben (ab 1.16.1)
 
 Jede Brunner-Karte kann jetzt zwischen zwei Darstellungen wechseln:

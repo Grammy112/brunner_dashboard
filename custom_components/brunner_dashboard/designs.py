@@ -34,7 +34,7 @@ DATA_DESIGNS = f"{DOMAIN}_designs"
 MAX_DESIGNS = 100
 MAX_BLOCKS = 60
 MAX_COLUMNS = 6
-BLOCK_TYPES = ("tile", "gauge", "bar", "thermo", "switch", "step", "text")
+BLOCK_TYPES = ("tile", "gauge", "bar", "thermo", "switch", "step", "pump", "flame", "text")
 TEXT_SIZES = ("s", "m", "l")
 
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
@@ -92,7 +92,7 @@ def _block(raw: Any, columns: int, index: int) -> dict[str, Any]:
         if not _ICON.match(icon):
             raise DesignError(f"Baustein {index + 1}: ungültiges Symbol „{icon}“.")
         out["icon"] = icon
-    if kind in ("tile", "gauge", "bar", "thermo"):
+    if kind in ("tile", "gauge", "bar", "thermo", "pump", "flame"):
         color = str(raw.get("color") or "").strip()
         if color:
             if not _COLOR.match(color):

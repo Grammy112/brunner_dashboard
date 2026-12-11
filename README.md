@@ -129,6 +129,37 @@ Seite von selbst um. Im Expertenmodus lassen sich Geräte ohne Werte trotzdem ei
   die Karte „Brunner eigene Karte (Studio)“ bzw. YAML `type: custom:brunner-design-card` mit `design: <ID>`.
 - Alarmglocken, Schalter und Stellwerte funktionieren wie in den fertigen Brunner-Karten.
 
+## Anlagenbild in Brunner-Farben und neue Studio-Bausteine (ab 1.16.0)
+
+**Neue Karte `custom:brunner-schema-card` – „Brunner Anlagenbild (Brunner-Farben)“**
+
+Die Karte zeigt dieselben Werte wie das bisherige Anlagenbild, aufgebaut wie Home Assistant und gezeichnet in den Farben des Brunner-Hydraulikschemas:
+
+- Vorlauf weinrot `#a50021`, Rücklauf dunkelblau `#1f477d`, Warmwasser orange `#ea700d`, Kaltwasser blau `#0070c0`, Solar gelb `#ffc000`.
+- Der Puffer zeigt den Brunner-Verlauf von Rot über Violett nach Blau, eingefärbt nach den echten Schichttemperaturen.
+- Weiße Punkte laufen auf den Leitungen, solange Wärme fließt. Pumpen drehen sich, solange sie laufen. Flammen von Kachelofen und Kessel flackern im Betrieb.
+- Abgeschaltete Kreise werden blass dargestellt. Ein Druck unter 1,0 bar oder über 2,5 bar erscheint rot.
+- Unten steht klein „Selfmade für Home Assistant · Farben nach dem Brunner-Hydraulikschema“. Mit `hide_note: true` blendest du den Hinweis aus.
+- Wer die Animationen im Betriebssystem reduziert hat, sieht die Karte ohne Bewegung.
+
+```yaml
+type: custom:brunner-schema-card
+device: <ID der Heizzentrale>   # optional, sonst die erste Heizzentrale
+title: Anlage                   # optional
+hide_note: false                # optional
+```
+
+Im Brunner-Panel findest du die Karte unter „Karte hinzufügen“ als „Brunner Anlagenbild (Brunner-Farben)“.
+
+**Neue Bausteine in Brunner Studio**
+
+- **Pumpe:** dreht sich, solange die Entität an ist oder einen Wert über 0 meldet. Standardfarbe Rücklauf-Blau.
+- **Flamme:** flackert, solange der Wert über der Schwelle liegt (Feld „Flackert ab“, leer = über 0) oder die Entität an ist. Standardfarbe Vorlauf-Rot.
+
+Beide Bausteine schlagen beim Hinzufügen passende Brunner-Werte vor (Pumpen bzw. Brennraum, Leistung, Kessel). Die Farbe ist frei wählbar.
+
+Die Brunner-Farben dienen nur der Wiedererkennung. Dies ist kein offizielles Produkt der Firma Brunner.
+
 ## Installation und Updates über HACS (ab 1.14.0)
 
 - Installation und Updates laufen über HACS (Marketplace › Benutzerdefinierte Repositorys), siehe README des Repositorys.

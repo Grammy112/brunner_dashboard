@@ -81,6 +81,18 @@ in einem Gerät nur Karten mit Werten. Kommen Werte später dazu (oder fallen we
 Seite von selbst um. Im Expertenmodus lassen sich Geräte ohne Werte trotzdem einblenden
 (Strategie: `show_empty: true`).
 
+## Brunner Studio: eigene Karten gestalten (ab 1.15.0)
+
+- Neuer Menüpunkt **Brunner Studio** in der Seitenleiste (nur Administratoren).
+- Karten aus Bausteinen bauen: **Kachel, Tacho, Balken, Thermometer, Schalter, Stellwert, Überschrift**.
+  Je Baustein Entität, Bezeichnung, Symbol, Bereich (Min/Max), Nachkommastellen, Farbe und Breite in Spalten.
+- Beliebige Home-Assistant-Entitäten möglich, nicht nur Brunner-Werte (Auswahl: Brunner-Werte als „Gerät › Wert“ zuerst).
+- Vorschau mit Live-Werten in Handy-, Tablet- und Desktop-Breite; Baustein anklicken zum Bearbeiten; Rückgängig.
+- Gespeichert in `.storage/brunner_dashboard.designs`, für alle Browser und Handys gleich.
+- Verwenden: Brunner-Seitenleiste › Expertenmodus › Karte hinzufügen › „Eigene Karte: …“, oder in jedem Dashboard
+  die Karte „Brunner eigene Karte (Studio)“ bzw. YAML `type: custom:brunner-design-card` mit `design: <ID>`.
+- Alarmglocken, Schalter und Stellwerte funktionieren wie in den fertigen Brunner-Karten.
+
 ## Installation und Updates über HACS (ab 1.14.0)
 
 - Installation und Updates laufen über HACS (Marketplace › Benutzerdefinierte Repositorys), siehe README des Repositorys.

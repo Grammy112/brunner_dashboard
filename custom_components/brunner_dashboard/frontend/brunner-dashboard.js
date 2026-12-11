@@ -17,7 +17,7 @@
  * Strategie:            strategy: { type: custom:brunner, devices: [...], overview: true, history_hours: 24 }
  */
 
-const VERSION = "1.14.0";
+const VERSION = "1.15.0";
 
 /* ------------------------------------------------------------------ Daten */
 let _cfg = null;
@@ -4264,6 +4264,7 @@ class BrunnerPanel extends HTMLElement {
       [de ? "Entitäten" : "Entities", { type: "entities", title: de ? "Werte" : "Values", entities: ents.slice(0, 5) }],
       [de ? "Anzeige (Tacho)" : "Gauge", { type: "gauge", entity: temps[0] || ents[0] || "", min: 0, max: 90, needle: true }],
     ];
+    for (const d of DESIGNS.list || []) out.push([`${de ? "Eigene Karte" : "Custom card"}: ${d.title || d.id}`, { type: "custom:brunner-design-card", design: d.id }]);
     if (id) {
       out.push(
         [de ? "Brunner Werte" : "Brunner values", { type: "custom:brunner-werte-card", device: id, section: "weitere", title: de ? "Meine Werte" : "My values", entities: {} }],
@@ -4275,7 +4276,8 @@ class BrunnerPanel extends HTMLElement {
     return out;
   }
 
-  _addDialog() {
+  async _addDialog() {
+    if (!DESIGNS.list) await designsLoad(this._hass);
     const de = this._de;
     const tpls = this._templates();
     this._openDlg(de ? "Karte hinzufügen" : "Add card", "mdi:card-plus-outline", `
@@ -4473,6 +4475,621 @@ class BrunnerAlarmDialog extends HTMLElement {
 }
 
 /* ------------------------------------------------------------------ Registrierung */
+/* ------------------------------------------------------------------ Brunner Studio: eigene Karten */
+const DESIGNS = { list: null, at: 0, ver: 0, busy: null, subs: new Set() };
+function designsLoad(hass, force = false) {
+  if (!force && DESIGNS.list && Date.now() - DESIGNS.at < 60000) return Promise.resolve(DESIGNS.list);
+  if (DESIGNS.busy) return DESIGNS.busy;
+  DESIGNS.busy = hass.callWS({ type: "brunner_dashboard/designs" })
+    .then((list) => {
+      const changed = JSON.stringify(list) !== JSON.stringify(DESIGNS.list);
+      DESIGNS.list = list;
+      DESIGNS.at = Date.now();
+      if (changed) designsChanged();
+      return list;
+    })
+    .catch(() => DESIGNS.list || [])
+    .finally(() => { DESIGNS.busy = null; });
+  return DESIGNS.busy;
+}
+function designsChanged() {
+  DESIGNS.ver++;
+  for (const c of DESIGNS.subs) { c._sig = null; c._update?.(); }
+}
+function designPut(d) {
+  DESIGNS.list = [...(DESIGNS.list || []).filter((x) => x.id !== d.id), d].sort((a, b) => String(a.title).localeCompare(String(b.title)));
+  designsChanged();
+}
+function designDrop(id) {
+  DESIGNS.list = (DESIGNS.list || []).filter((x) => x.id !== id);
+  designsChanged();
+}
+const designById = (id) => (DESIGNS.list || []).find((d) => d.id === id) || null;
+
+const DESIGN_KINDS = {
+  tile: ["Kachel", "Tile", "mdi:card-text-outline"],
+  gauge: ["Tacho", "Gauge", "mdi:gauge"],
+  bar: ["Balken", "Bar", "mdi:poll"],
+  thermo: ["Thermometer", "Thermometer", "mdi:thermometer"],
+  switch: ["Schalter", "Switch", "mdi:toggle-switch-outline"],
+  step: ["Stellwert", "Set value", "mdi:plus-minus-variant"],
+  text: ["Überschrift", "Heading", "mdi:format-title"],
+};
+const VALUE_KINDS = ["tile", "gauge", "bar", "thermo"];
+const DC_ICON = { temperature: "mdi:thermometer", pressure: "mdi:gauge", power: "mdi:flash", energy: "mdi:lightning-bolt",
+  battery: "mdi:battery", humidity: "mdi:water-percent", weight: "mdi:weight-kilogram", voltage: "mdi:sine-wave" };
+
+/* sinnvoller Anzeigebereich, wenn in der Karte keiner festgelegt ist */
+function designRange(b, s, v) {
+  const a = s?.attributes || {};
+  const unit = a.unit_of_measurement || "";
+  let [lo, hi] = a.min != null && a.max != null ? [Number(a.min), Number(a.max)]
+    : unit === "°C" ? [0, 100] : unit === "bar" ? [0, 3] : unit === "%" ? [0, 100] : unit === "kW" ? [0, 10] : [0, Math.max(100, Math.ceil((v || 0) * 1.5))];
+  if (b.min != null) lo = b.min;
+  if (b.max != null) hi = b.max;
+  if (hi <= lo) hi = lo + 1;
+  return [lo, hi];
+}
+
+class BrunnerDesignCard extends BrunnerBaseCard {
+  static cardKey = "design";
+
+  static getConfigElement() {
+    return document.createElement("brunner-design-card-editor");
+  }
+
+  static getStubConfig() {
+    return { design: (DESIGNS.list || [])[0]?.id || "" };
+  }
+
+  setConfig(config) {
+    if (!config || (!("design" in config) && !config.design_data)) throw new Error("design: <ID einer Karte aus Brunner Studio> fehlt");
+    super.setConfig(config);
+  }
+
+  getCardSize() {
+    const d = this._design();
+    return Math.max(2, Math.ceil((d?.blocks?.length || 4) / Math.max(1, d?.columns || 4)) * 2 + 1);
+  }
+
+  getGridOptions() {
+    return { columns: 12, min_columns: 3 };
+  }
+
+  connectedCallback() {
+    super.connectedCallback();
+    DESIGNS.subs.add(this);
+  }
+
+  disconnectedCallback() {
+    super.disconnectedCallback();
+    DESIGNS.subs.delete(this);
+  }
+
+  _design() {
+    return this._config?.design_data || designById(this._config?.design);
+  }
+
+  async _update() {
+    if (!this._hass || !this._config) return;
+    if (!this._config.design_data) {
+      if (!DESIGNS.list) await designsLoad(this._hass);
+      else designsLoad(this._hass);
+    }
+    const d = this._design();
+    const map = {};
+    for (const b of d?.blocks || []) if (b.entity) map[`b:${b.id}`] = b.entity;
+    // Rollen "b:<baustein>" -> Entitaet: Kacheln, Anzeigen, Schalter und Alarmglocken arbeiten damit wie in den anderen Karten
+    this._config = { ...this._config, entities: map };
+    this._ui = { dv: DESIGNS.ver, sel: this._config._sel || "", raw: this._config.design_data ? JSON.stringify(d) : "" };
+    return super._update();
+  }
+
+  _resolveDevice() {
+    return null;
+  }
+
+  roleName(role) {
+    const b = this._block(role);
+    return b?.label || this.st(role)?.attributes?.friendly_name || role;
+  }
+
+  _block(role) {
+    const id = String(role || "").replace(/^b:/, "");
+    return this._design()?.blocks?.find((b) => b.id === id);
+  }
+
+  _onClick(ev) {
+    if (this._config?._edit) {
+      const el = ev.composedPath().find((n) => n.dataset?.bid);
+      ev.stopPropagation();
+      ev.preventDefault();
+      if (el) this.dispatchEvent(new CustomEvent("brunner-design-pick", { detail: { id: el.dataset.bid }, bubbles: true, composed: true }));
+      return;
+    }
+    super._onClick(ev);
+  }
+
+  css() {
+    return `
+      .dgrid { display:grid; grid-template-columns:repeat(var(--cols), minmax(0,1fr)); gap:10px; }
+      .dblk { min-width:0; display:flex; flex-direction:column; }
+      .dblk > * { flex:1; }
+      .dblk .bctl { margin:0; height:100%; box-sizing:border-box; }
+      .dtext { font-weight:500; line-height:1.25; padding:4px 2px; }
+      .dtext.s { font-size:1em; } .dtext.m { font-size:1.2em; } .dtext.l { font-size:1.5em; }
+      .dempty { border:1.5px dashed var(--divider-color, rgba(127,127,127,.4)); border-radius:12px; padding:14px; color: var(--secondary-text-color); font-size:.9em; display:flex; align-items:center; gap:8px; }
+      .edit .dblk { cursor:pointer; border-radius:14px; outline-offset:2px; }
+      .edit .dblk * { pointer-events:none; }
+      .edit .dblk.sel { outline:2.5px solid var(--primary-color, #03a9f4); }
+      .edit .dblk:hover:not(.sel) { outline:1.5px dashed var(--primary-color, #03a9f4); }`;
+  }
+
+  _blockHtml(b) {
+    const de = isDe(this._hass);
+    const role = `b:${b.id}`;
+    const kindName = DESIGN_KINDS[b.type]?.[de ? 0 : 1] || b.type;
+    if (b.type === "text") return `<div class="dtext ${esc(b.size || "m")}">${esc(b.text || "")}</div>`;
+    const s = this.st(role);
+    if (!b.entity || !s) {
+      if (!this._config._edit) return "";
+      return `<div class="dempty"><ha-icon icon="${esc(DESIGN_KINDS[b.type]?.[2] || "mdi:help")}"></ha-icon>${esc(b.label || kindName)} · ${b.entity ? (de ? "Entität nicht gefunden" : "entity not found") : de ? "Entität wählen" : "pick an entity"}</div>`;
+    }
+    const a = s.attributes || {};
+    const label = b.label || a.friendly_name || b.entity;
+    const icon = b.icon || a.icon || DC_ICON[a.device_class] || (b.type === "switch" ? "mdi:toggle-switch-outline" : b.type === "step" ? "mdi:tune" : "mdi:information-outline");
+    if (b.type === "switch") return this.bCtl({ role, label, icon, kind: "switch" });
+    if (b.type === "step") return this.bCtl({ role, label, icon, kind: "temp" });
+    const v = this.num(role);
+    const [lo, hi] = designRange(b, s, v);
+    const color = b.color || (b.type === "thermo" && v != null ? tempColor(v) : "var(--br-red)");
+    let viz = "";
+    if (v != null) {
+      if (b.type === "gauge") viz = this.vizArc(v, lo, hi, color);
+      else if (b.type === "bar") viz = this.vizBar(v - lo, hi - lo, [[0, color]]);
+      else if (b.type === "thermo") viz = this.vizThermo(v, lo, hi);
+    }
+    // Balken zeichnet ab 0: fuer die Grenzstriche den echten Bereich eintragen
+    if (b.type === "bar" && viz) viz = viz.replace('data-a="0"', `data-a="${lo}"`).replace(/data-b="[-\d.e]+"/, `data-b="${hi}"`);
+    return this.tileX({ l: esc(label), x: esc(this.fmt(role, b.decimals)), role, icon, color, viz, key: `d-${b.id}` });
+  }
+
+  body() {
+    const d = this._design();
+    const de = isDe(this._hass);
+    if (!d) return `<div class="hint">${de ? "Karte nicht gefunden. In Brunner Studio anlegen oder die ID prüfen." : "Card not found. Create it in Brunner Studio or check the ID."}</div>`;
+    const cols = this._compact ? Math.min(d.columns || 4, 2) : d.columns || 4;
+    const items = (d.blocks || []).map((b) => {
+      const html = this._blockHtml(b);
+      if (!html) return "";
+      return `<div class="dblk ${this._config._sel === b.id ? "sel" : ""}" data-bid="${esc(b.id)}" style="grid-column:span ${Math.min(b.span || 1, cols)}">${html}</div>`;
+    }).join("");
+    const head = d.title ? this.header(d.title, d.icon || "") : "";
+    return `${head}<div class="dgrid ${this._config._edit ? "edit" : ""}" style="--cols:${cols}">${items || `<div class="hint">${de ? "Noch keine Bausteine." : "No blocks yet."}</div>`}</div>`;
+  }
+}
+
+/* Auswahl der Karte im Karten-Editor normaler HA-Dashboards */
+class BrunnerDesignCardEditor extends HTMLElement {
+  setConfig(config) {
+    this._config = { ...config };
+    this._render();
+  }
+
+  set hass(h) {
+    const first = !this._hass;
+    this._hass = h;
+    if (first) designsLoad(h).then(() => this._render());
+  }
+
+  _render() {
+    if (!this._config) return;
+    const de = isDe(this._hass);
+    const list = DESIGNS.list || [];
+    this.innerHTML = `<div style="display:flex;flex-direction:column;gap:8px;padding:4px 0">
+      <label style="display:flex;flex-direction:column;gap:4px">${de ? "Eigene Karte aus Brunner Studio" : "Custom card from Brunner Studio"}
+        <select style="font:inherit;padding:10px;border-radius:8px;border:1px solid var(--divider-color);background:var(--card-background-color);color:inherit">
+          ${list.length ? "" : `<option value="">${de ? "– noch keine Karten –" : "– no cards yet –"}</option>`}
+          ${list.map((d) => `<option value="${esc(d.id)}" ${d.id === this._config.design ? "selected" : ""}>${esc(d.title || d.id)}</option>`).join("")}
+        </select></label>
+      <a href="/brunner-studio" style="color:var(--primary-color)">${de ? "Karten in Brunner Studio gestalten" : "Design cards in Brunner Studio"}</a></div>`;
+    this.querySelector("select").addEventListener("change", (ev) => {
+      this._config = { ...this._config, design: ev.target.value };
+      this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: this._config }, bubbles: true, composed: true }));
+    });
+  }
+}
+
+const STUDIO_CSS = `
+  :host { display:block; min-height:100vh; background: var(--primary-background-color); color: var(--primary-text-color);
+          font-family: var(--paper-font-body1_-_font-family, Roboto, sans-serif); font-size:14px; }
+  * { box-sizing:border-box; }
+  .top { display:flex; align-items:center; gap:8px; min-height:56px; padding:0 12px; background: var(--app-header-background-color, var(--card-background-color));
+         color: var(--app-header-text-color, var(--primary-text-color)); border-bottom:1px solid var(--divider-color); position:sticky; top:0; z-index:2; flex-wrap:wrap; }
+  .top .t { font-size:20px; font-weight:400; margin-right:auto; }
+  .st { font-size:13px; opacity:.8; }
+  button { font:inherit; color:inherit; cursor:pointer; }
+  .tb { min-height:36px; padding:0 14px; border:none; border-radius:8px; background:transparent; color: var(--primary-color); font-weight:500; }
+  .top .tb { color:inherit; }
+  .tb:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+  .tb.pri { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+  .top .tb.pri { background: color-mix(in srgb, currentColor 18%, transparent); }
+  .tb:disabled { opacity:.45; cursor:default; }
+  .body { display:flex; flex-wrap:wrap; align-items:stretch; min-height:calc(100vh - 57px); }
+  .nav { flex:1 1 200px; max-width:100%; background: var(--card-background-color); border-right:1px solid var(--divider-color); padding:4px 0; }
+  .nav button { display:flex; align-items:center; gap:12px; width:100%; min-height:48px; padding:0 16px; border:none; background:none; text-align:left; font-weight:500; }
+  .nav button.sel { background: color-mix(in srgb, var(--primary-text-color) 9%, transparent); color: var(--primary-color); box-shadow: inset 3px 0 0 var(--primary-color); }
+  .nav button.new { color: var(--primary-color); }
+  .nav .dot { width:8px; height:8px; border-radius:50%; background: var(--warning-color, #f59e0b); margin-left:auto; }
+  .main { flex:999 1 640px; min-width:0; padding:16px; display:flex; flex-direction:column; gap:14px; }
+  .row { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; }
+  .card { background: var(--card-background-color); border:1px solid var(--divider-color); border-radius:12px; }
+  .fill { display:flex; flex-direction:column; gap:2px; background: var(--secondary-background-color); border-bottom:1px solid var(--secondary-text-color);
+          border-radius:4px 4px 0 0; padding:6px 12px 4px; font-size:12px; color: var(--secondary-text-color); min-width:0; }
+  .fill input, .fill select { border:0; background:transparent; font:inherit; font-size:15px; color: var(--primary-text-color); padding:2px 0 4px; outline:none; width:100%; min-width:0; }
+  .fill input[type=color] { height:28px; padding:0; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .chip { min-height:36px; padding:0 14px; border:none; border-radius:18px; background: var(--secondary-background-color); font-weight:500; display:inline-flex; align-items:center; gap:6px; }
+  .chip.on { background: color-mix(in srgb, var(--primary-color) 18%, transparent); color: var(--primary-color); }
+  .chip ha-icon { --mdc-icon-size:18px; }
+  .cols3 { display:flex; flex-wrap:wrap; gap:16px; align-items:flex-start; }
+  .prev { flex:999 1 420px; min-width:0; display:flex; flex-direction:column; align-items:center; gap:8px; }
+  .frame { width:100%; max-width:100%; transition:width .2s; }
+  .props { flex:1 1 280px; max-width:100%; padding:14px; display:flex; flex-direction:column; gap:12px; }
+  .props h3, .use h3 { margin:0; font-size:16px; font-weight:500; }
+  .sub { font-size:13px; color: var(--secondary-text-color); }
+  .acts { display:flex; flex-wrap:wrap; gap:2px; border-top:1px solid var(--divider-color); padding-top:8px; }
+  .acts .warn { color: var(--error-color, #db4437); }
+  .use { padding:12px 14px; display:flex; flex-direction:column; gap:8px; width:100%; }
+  pre { margin:0; background: var(--secondary-background-color); padding:10px; border-radius:8px; font-size:12px; overflow:auto; }
+  .err { color: var(--error-color, #db4437); background: var(--card-background-color); padding:2px 8px; border-radius:6px; }
+  .two { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:8px; }
+`;
+
+class BrunnerStudio extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._cur = null;
+    this._saved = "";
+    this._sel = null;
+    this._hist = [];
+    this._width = "desktop";
+    this._msg = "";
+    this._err = "";
+    this.shadowRoot.addEventListener("click", (ev) => this._click(ev));
+    this.shadowRoot.addEventListener("input", (ev) => this._input(ev, false));
+    this.shadowRoot.addEventListener("change", (ev) => this._input(ev, true));
+    this.shadowRoot.addEventListener("brunner-design-pick", (ev) => {
+      this._sel = ev.detail.id;
+      this._render();
+    });
+  }
+
+  set hass(h) {
+    const first = !this._hass;
+    this._hass = h;
+    if (this._menu) this._menu.hass = h;
+    if (this._pv) this._pv.hass = h;
+    if (first) this._init();
+  }
+
+  set narrow(n) {
+    this._narrow = n;
+    if (this._menu) this._menu.narrow = n;
+  }
+
+  set panel(p) {
+    this._panel = p;
+  }
+
+  async _init() {
+    try {
+      this._cfg = await loadConfig(this._hass);
+    } catch (err) {
+      this._cfg = { devices: [], types: {} };
+    }
+    await designsLoad(this._hass, true);
+    const first = (DESIGNS.list || [])[0];
+    this._open(first ? JSON.parse(JSON.stringify(first)) : this._blank());
+  }
+
+  get _de() {
+    return isDe(this._hass);
+  }
+
+  _blank() {
+    const de = this._de;
+    return { id: "", title: de ? "Neue Karte" : "New card", columns: 4, blocks: [{ id: "b1", type: "text", text: de ? "Neue Karte" : "New card", size: "l", span: 4 }] };
+  }
+
+  _open(d) {
+    this._cur = d;
+    this._saved = d.id ? JSON.stringify(d) : "";
+    this._hist = [];
+    this._sel = d.blocks[1]?.id || d.blocks[0]?.id || null;
+    this._msg = "";
+    this._err = "";
+    this._render();
+  }
+
+  get _dirty() {
+    return JSON.stringify(this._cur) !== this._saved;
+  }
+
+  _commit(fn) {
+    this._hist.push(JSON.stringify({ cur: this._cur, sel: this._sel }));
+    if (this._hist.length > 50) this._hist.shift();
+    fn(this._cur);
+    this._msg = "";
+    this._render();
+  }
+
+  get _block() {
+    return this._cur?.blocks.find((b) => b.id === this._sel) || null;
+  }
+
+  /* Entitaeten fuer die Auswahl: Brunner-Werte zuerst (Geraet › Wert), dann alle anderen */
+  _entityOptions() {
+    const de = this._de;
+    const seen = new Set();
+    const out = [];
+    for (const dev of this._cfg?.devices || []) {
+      const t = this._cfg.types?.[dev.type];
+      const names = {};
+      for (const sec of t?.sections || []) for (const r of sec.roles) names[r.key] = de ? r.de : r.en;
+      for (const [role, eid] of Object.entries(dev.entities || {})) {
+        if (seen.has(eid) || !stateOk(this._hass, eid)) continue;
+        seen.add(eid);
+        out.push([eid, `${dev.name} › ${names[role] || this._hass.states[eid]?.attributes?.friendly_name || role}`]);
+      }
+      for (const eid of dev.controls || []) {
+        if (seen.has(eid) || !this._hass.states[eid]) continue;
+        seen.add(eid);
+        out.push([eid, `${dev.name} › ${this._hass.states[eid].attributes.friendly_name || eid}`]);
+      }
+    }
+    for (const [eid, s] of Object.entries(this._hass.states)) {
+      if (seen.has(eid) || !/^(sensor|binary_sensor|switch|number|input_number|input_boolean|climate|water_heater)\./.test(eid)) continue;
+      out.push([eid, s.attributes.friendly_name || eid]);
+    }
+    return out;
+  }
+
+  _suggest(type) {
+    const opts = this._entityOptions();
+    const want = type === "switch" ? /^(switch|input_boolean)\./ : type === "step" ? /^(number|input_number)\./ : /^sensor\./;
+    const brunner = opts.filter(([e, l]) => want.test(e) && l.includes(" › "));
+    const pick = (type === "thermo" ? brunner.find(([e]) => this._hass.states[e]?.attributes?.unit_of_measurement === "°C") : null) || brunner[0];
+    return pick ? pick[0] : "";
+  }
+
+  _newId() {
+    let id;
+    do id = "b" + Math.random().toString(36).slice(2, 7); while (this._cur.blocks.some((b) => b.id === id));
+    return id;
+  }
+
+  async _save() {
+    this._err = "";
+    try {
+      const d = await this._hass.callWS({ type: "brunner_dashboard/design_set", design: this._cur });
+      designPut(d);
+      this._cur = JSON.parse(JSON.stringify(d));
+      this._saved = JSON.stringify(this._cur);
+      this._msg = this._de ? "Gespeichert" : "Saved";
+    } catch (err) {
+      this._err = err?.message || String(err);
+    }
+    this._render();
+  }
+
+  async _delete() {
+    const de = this._de;
+    if (!this._cur.id) {
+      const first = (DESIGNS.list || [])[0];
+      return this._open(first ? JSON.parse(JSON.stringify(first)) : this._blank());
+    }
+    if (!confirm(de ? `Karte „${this._cur.title}“ löschen? Dashboards, die sie verwenden, zeigen dann einen Hinweis.` : `Delete card "${this._cur.title}"? Dashboards using it will show a notice.`)) return;
+    try {
+      await this._hass.callWS({ type: "brunner_dashboard/design_delete", design_id: this._cur.id });
+      designDrop(this._cur.id);
+      const next = (DESIGNS.list || [])[0];
+      this._open(next ? JSON.parse(JSON.stringify(next)) : this._blank());
+    } catch (err) {
+      this._err = err?.message || String(err);
+      this._render();
+    }
+  }
+
+  _leaveOk() {
+    return !this._dirty || confirm(this._de ? "Ungespeicherte Änderungen verwerfen?" : "Discard unsaved changes?");
+  }
+
+  _click(ev) {
+    const el = ev.composedPath().find((n) => n.dataset?.s);
+    if (!el || el.disabled) return;
+    const a = el.dataset.s;
+    const v = el.dataset.v;
+    const de = this._de;
+    if (a === "open") {
+      if (!this._leaveOk()) return;
+      const d = designById(v);
+      if (d) this._open(JSON.parse(JSON.stringify(d)));
+    } else if (a === "new") {
+      if (!this._leaveOk()) return;
+      this._open(this._blank());
+    } else if (a === "save") this._save();
+    else if (a === "undo") {
+      const last = this._hist.pop();
+      if (!last) return;
+      const { cur, sel } = JSON.parse(last);
+      this._cur = cur;
+      this._sel = sel;
+      this._render();
+    } else if (a === "width") {
+      this._width = v;
+      this._render();
+    } else if (a === "add") {
+      const id = this._newId();
+      this._commit((d) => {
+        d.blocks.push(v === "text"
+          ? { id, type: "text", text: de ? "Überschrift" : "Heading", size: "m", span: d.columns }
+          : { id, type: v, entity: this._suggest(v), span: v === "switch" || v === "step" ? Math.min(2, d.columns) : 1 });
+        this._sel = id;
+      });
+    } else if (a === "kind") this._commit(() => { this._block.type = v; });
+    else if (a === "span") this._commit(() => { this._block.span = Number(v); });
+    else if (a === "size") this._commit(() => { this._block.size = v; });
+    else if (a === "move") {
+      this._commit((d) => {
+        const i = d.blocks.findIndex((b) => b.id === this._sel), j = i + Number(v);
+        if (i >= 0 && j >= 0 && j < d.blocks.length) [d.blocks[i], d.blocks[j]] = [d.blocks[j], d.blocks[i]];
+      });
+    } else if (a === "dup") {
+      const id = this._newId();
+      this._commit((d) => {
+        const i = d.blocks.findIndex((b) => b.id === this._sel);
+        d.blocks.splice(i + 1, 0, { ...d.blocks[i], id });
+        this._sel = id;
+      });
+    } else if (a === "del") {
+      this._commit((d) => {
+        const i = d.blocks.findIndex((b) => b.id === this._sel);
+        d.blocks.splice(i, 1);
+        this._sel = (d.blocks[i] || d.blocks[i - 1])?.id || null;
+      });
+    } else if (a === "delcard") this._delete();
+    else if (a === "copy") {
+      navigator.clipboard?.writeText(this._yaml());
+      this._msg = de ? "Kopiert" : "Copied";
+      this._render();
+    }
+  }
+
+  /* Eingaben: waehrend des Tippens nur die Vorschau aktualisieren, beim Verlassen des Felds neu aufbauen */
+  _input(ev, done) {
+    const el = ev.composedPath()[0];
+    const k = el?.dataset?.f;
+    if (!k) return;
+    const card = el.dataset.scope === "card";
+    const target = card ? this._cur : this._block;
+    if (!target) return;
+    if (done) {
+      this._hist.push(this._before || JSON.stringify({ cur: this._cur, sel: this._sel }));
+      this._before = null;
+    } else if (!this._before) this._before = JSON.stringify({ cur: this._cur, sel: this._sel });
+    let val = el.value;
+    if (["min", "max", "decimals"].includes(k)) {
+      val = val.trim() === "" ? undefined : Number(val.replace(",", "."));
+      if (val !== undefined && Number.isNaN(val)) return;
+    }
+    if (k === "columns") val = Number(val);
+    if (val === undefined || val === "") delete target[k];
+    else target[k] = val;
+    if (k === "columns") for (const b of this._cur.blocks) b.span = Math.min(b.span || 1, val);
+    this._msg = "";
+    if (done) this._render();
+    else this._updatePreview();
+  }
+
+  _yaml() {
+    return `type: custom:brunner-design-card\ndesign: ${this._cur.id || (this._de ? "<erst speichern>" : "<save first>")}`;
+  }
+
+  _updatePreview() {
+    if (!this._pv) return;
+    this._pv.setConfig({ type: "custom:brunner-design-card", design_data: JSON.parse(JSON.stringify(this._cur)), _edit: true, _sel: this._sel });
+    this._pv.hass = this._hass;
+    const st = this.shadowRoot.querySelector("[data-state]");
+    if (st) st.textContent = this._stateText();
+  }
+
+  _stateText() {
+    const de = this._de;
+    return this._err ? "" : this._msg && !this._dirty ? this._msg : this._dirty ? (de ? "Ungespeicherte Änderungen" : "Unsaved changes") : "";
+  }
+
+  _propsHtml() {
+    const de = this._de;
+    const b = this._block;
+    if (!b) return `<h3>${de ? "Eigenschaften" : "Properties"}</h3><div class="sub">${de ? "Baustein in der Vorschau anklicken." : "Click a block in the preview."}</div>`;
+    const kind = DESIGN_KINDS[b.type];
+    const f = (key, label, val, extra = "") => `<label class="fill">${label}<input data-f="${key}" value="${esc(val ?? "")}" ${extra}></label>`;
+    const s = b.entity ? this._hass.states[b.entity] : null;
+    let html = `<h3>${esc(kind?.[de ? 0 : 1] || b.type)}</h3>`;
+    if (b.type === "text") {
+      html += f("text", "Text", b.text);
+      html += `<div><div class="sub">${de ? "Größe" : "Size"}</div><div class="chips">${["s", "m", "l"].map((z) => `<button class="chip ${b.size === z ? "on" : ""}" data-s="size" data-v="${z}">${z.toUpperCase()}</button>`).join("")}</div></div>`;
+    } else {
+      html += f("entity", de ? "Entität (Gerät › Wert oder beliebige)" : "Entity (device › value or any)", b.entity, 'list="br-ents" placeholder="sensor.…"');
+      html += `<div class="sub">${s ? `${esc(s.attributes.friendly_name || b.entity)} · ${esc(this._hass.formatEntityState ? this._hass.formatEntityState(s) : s.state)}` : b.entity ? (de ? "Entität nicht gefunden" : "Entity not found") : ""}</div>`;
+      html += f("label", de ? "Bezeichnung (leer = Name der Entität)" : "Label (empty = entity name)", b.label);
+      html += f("icon", de ? "Symbol (z. B. mdi:fire)" : "Icon (e.g. mdi:fire)", b.icon, 'list="br-icons"');
+      if (VALUE_KINDS.includes(b.type)) {
+        html += `<div><div class="sub">${de ? "Darstellung" : "Display"}</div><div class="chips">${VALUE_KINDS.map((t) => `<button class="chip ${b.type === t ? "on" : ""}" data-s="kind" data-v="${t}"><ha-icon icon="${DESIGN_KINDS[t][2]}"></ha-icon>${DESIGN_KINDS[t][de ? 0 : 1]}</button>`).join("")}</div></div>`;
+        html += `<div class="two">${f("min", "Min", b.min, 'inputmode="decimal"')}${f("max", "Max", b.max, 'inputmode="decimal"')}</div>`;
+        html += `<div class="two">${f("decimals", de ? "Nachkommastellen" : "Decimals", b.decimals, 'inputmode="numeric"')}<label class="fill">${de ? "Farbe" : "Color"}<input type="color" data-f="color" value="${esc(/^#[0-9a-f]{6}$/i.test(b.color || "") ? b.color : "#c8102e")}"></label></div>`;
+        html += `<div class="sub">${de ? "Alarmgrenzen setzt du über die Glocke an der Kachel (Schwellwert-Helfer)." : "Set alarm limits with the bell on the tile (threshold helper)."}</div>`;
+      }
+    }
+    html += `<div><div class="sub">${de ? "Breite (Spalten)" : "Width (columns)"}</div><div class="chips">${Array.from({ length: this._cur.columns }, (_, i) => i + 1).map((n) => `<button class="chip ${b.span === n ? "on" : ""}" data-s="span" data-v="${n}">${n}</button>`).join("")}</div></div>`;
+    html += `<div class="acts"><button class="tb" data-s="move" data-v="-1">${de ? "Nach vorne" : "Earlier"}</button><button class="tb" data-s="move" data-v="1">${de ? "Nach hinten" : "Later"}</button>
+      <button class="tb" data-s="dup">${de ? "Duplizieren" : "Duplicate"}</button><button class="tb warn" data-s="del">${de ? "Entfernen" : "Remove"}</button></div>`;
+    return html;
+  }
+
+  _render() {
+    if (!this._cur || !this._hass) return;
+    const de = this._de;
+    const list = [...(DESIGNS.list || [])];
+    const W = { phone: ["Handy", "Phone", "390px"], tablet: ["Tablet", "Tablet", "768px"], desktop: ["Desktop", "Desktop", "100%"] };
+    const icons = ["mdi:fire", "mdi:thermometer", "mdi:gauge", "mdi:radiator", "mdi:water-boiler", "mdi:solar-power-variant", "mdi:flash", "mdi:grain", "mdi:weather-sunny", "mdi:water-sync", "mdi:home-thermometer", "mdi:fireplace"];
+    const focus = this.shadowRoot.activeElement?.dataset?.f;
+    this.shadowRoot.innerHTML = `<style>${STUDIO_CSS}</style>
+      <div class="top"><ha-menu-button></ha-menu-button><span class="t">Brunner Studio</span>
+        <span class="st" data-state>${esc(this._stateText())}</span>${this._err ? `<span class="err">${esc(this._err)}</span>` : ""}
+        <button class="tb" data-s="undo" ${this._hist.length ? "" : "disabled"}>${de ? "Rückgängig" : "Undo"}</button>
+        <button class="tb pri" data-s="save">${de ? "Speichern" : "Save"}</button></div>
+      <div class="body">
+        <div class="nav">
+          ${list.map((d) => `<button data-s="open" data-v="${esc(d.id)}" class="${d.id === this._cur.id ? "sel" : ""}"><ha-icon icon="${esc(d.icon || "mdi:view-grid-outline")}"></ha-icon>${esc(d.title || d.id)}${d.id === this._cur.id && this._dirty ? '<span class="dot"></span>' : ""}</button>`).join("")}
+          ${!this._cur.id ? `<button class="sel"><ha-icon icon="mdi:view-grid-plus-outline"></ha-icon>${esc(this._cur.title || "")}<span class="dot"></span></button>` : ""}
+          <button class="new" data-s="new"><ha-icon icon="mdi:plus"></ha-icon>${de ? "Neue Karte" : "New card"}</button>
+        </div>
+        <div class="main">
+          <div class="row">
+            <label class="fill" style="flex:2 1 220px">${de ? "Titel der Karte" : "Card title"}<input data-scope="card" data-f="title" value="${esc(this._cur.title || "")}"></label>
+            <label class="fill" style="flex:1 1 150px">${de ? "Symbol" : "Icon"}<input data-scope="card" data-f="icon" list="br-icons" value="${esc(this._cur.icon || "")}" placeholder="mdi:…"></label>
+            <label class="fill" style="flex:0 1 110px">${de ? "Spalten" : "Columns"}<select data-scope="card" data-f="columns">${[1, 2, 3, 4, 5, 6].map((n) => `<option ${n === this._cur.columns ? "selected" : ""}>${n}</option>`).join("")}</select></label>
+            <div class="chips">${Object.entries(W).map(([k, w]) => `<button class="chip ${this._width === k ? "on" : ""}" data-s="width" data-v="${k}">${w[de ? 0 : 1]}</button>`).join("")}</div>
+          </div>
+          <div class="chips">${Object.entries(DESIGN_KINDS).map(([k, n]) => `<button class="chip" data-s="add" data-v="${k}"><ha-icon icon="mdi:plus"></ha-icon>${n[de ? 0 : 1]}</button>`).join("")}</div>
+          <div class="cols3">
+            <div class="prev"><div class="sub" style="align-self:stretch">${de ? "Vorschau mit Live-Werten · Baustein anklicken zum Bearbeiten" : "Live preview · click a block to edit"}</div>
+              <div class="frame" style="width:${W[this._width][2]}"></div>
+              <div class="card use"><h3>${de ? "In Dashboards verwenden" : "Use in dashboards"}</h3>
+                <div class="sub">${de ? "Brunner-Seitenleiste: Expertenmodus › Karte hinzufügen › „Eigene Karte“. Andere Dashboards: Karte hinzufügen › „Brunner eigene Karte“ oder als YAML:" : "Brunner sidebar: expert mode › add card › “Custom card”. Other dashboards: add card › “Brunner custom card” or YAML:"}</div>
+                <pre>${esc(this._yaml())}</pre>
+                <div class="acts"><button class="tb" data-s="copy" ${this._cur.id ? "" : "disabled"}>${de ? "YAML kopieren" : "Copy YAML"}</button><button class="tb warn" data-s="delcard">${this._cur.id ? (de ? "Karte löschen" : "Delete card") : de ? "Verwerfen" : "Discard"}</button></div>
+              </div>
+            </div>
+            <div class="card props">${this._propsHtml()}</div>
+          </div>
+        </div>
+      </div>
+      <datalist id="br-ents">${this._entityOptions().map(([e, l]) => `<option value="${esc(e)}">${esc(l)}</option>`).join("")}</datalist>
+      <datalist id="br-icons">${icons.map((i) => `<option value="${i}"></option>`).join("")}</datalist>`;
+    this._menu = this.shadowRoot.querySelector("ha-menu-button");
+    this._menu.hass = this._hass;
+    this._menu.narrow = this._narrow;
+    if (!this._pv) this._pv = document.createElement("brunner-design-card");
+    this.shadowRoot.querySelector(".frame").appendChild(this._pv);
+    this._updatePreview();
+    if (focus) this.shadowRoot.querySelector(`[data-f="${focus}"]`)?.focus();
+  }
+}
+
 const define = (name, cls) => {
   if (!customElements.get(name)) customElements.define(name, cls);
 };
@@ -4492,6 +5109,9 @@ define("brunner-bedienung-card", BrunnerBedienungCard);
 define("brunner-card-editor", BrunnerCardEditor);
 define("ll-strategy-dashboard-brunner", BrunnerDashboardStrategy);
 define("brunner-panel", BrunnerPanel);
+define("brunner-design-card", BrunnerDesignCard);
+define("brunner-design-card-editor", BrunnerDesignCardEditor);
+define("brunner-studio", BrunnerStudio);
 
 window.customCards = window.customCards || [];
 const _de = String(navigator.language || "de").startsWith("de");
@@ -4506,6 +5126,7 @@ for (const [type, de, en] of [
   ["brunner-silo-card", "Brunner Pelletlager", "Brunner pellet storage"],
   ["brunner-werte-card", "Brunner Werte", "Brunner values"],
   ["brunner-bedienung-card", "Brunner Bedienung", "Brunner controls"],
+  ["brunner-design-card", "Brunner eigene Karte (Studio)", "Brunner custom card (Studio)"],
 ]) {
   if (!window.customCards.some((c) => c.type === type))
     window.customCards.push({ type, name: _de ? de : en, preview: true, description: "Brunner Dashboard"});

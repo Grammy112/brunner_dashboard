@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "brunner_dashboard"
 SOURCE_DOMAIN: Final = "brunner_modbus"
-VERSION: Final = "1.14.0"
+VERSION: Final = "1.15.0"
 
 SUBENTRY_DEVICE: Final = "device"
 
@@ -66,6 +66,7 @@ DEFAULT_PANEL_ICON: Final = "mdi:fireplace"
 DEFAULT_HISTORY_HOURS: Final = 24
 
 PANEL_URL_PATH: Final = "brunner"
+STUDIO_URL_PATH: Final = "brunner-studio"
 FRONTEND_URL: Final = "/brunner_dashboard_static"
 FRONTEND_SCRIPT: Final = "brunner-dashboard.js"
 NO_GROUP: Final = "none"

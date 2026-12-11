@@ -30,6 +30,7 @@ from .const import (
     FRONTEND_SCRIPT,
     FRONTEND_URL,
     PANEL_URL_PATH,
+    STUDIO_URL_PATH,
     SILO_UNIQUE_SUFFIX,
     SUBENTRY_DEVICE,
     VERSION,
@@ -38,6 +39,7 @@ from .const import CONF_SILO, KELLER_DEFAULTS, KELLER_FREE_CM
 from .roles import DEVICE_TYPES, ENERGY_SOURCES, KELLER_SIDES, PERIOD_KEYS, TANK_MODELS, _PERIODS, tank_label
 from .silo import SiloError, clean_silo, is_pellet, silo_settings
 from .alarms import AlarmError, async_delete_alarm, async_set_alarm, list_alarms
+from .designs import DesignError, async_delete_design, async_load_designs, async_save_design, get_designs
 from .layout import LayoutError, async_load_layout, async_save_layout, get_layout
 from .source import device_entities, group_controls, own_entities
 
@@ -60,7 +62,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     websocket_api.async_register_command(hass, ws_alarms)
     websocket_api.async_register_command(hass, ws_alarm_set)
     websocket_api.async_register_command(hass, ws_alarm_delete)
+    websocket_api.async_register_command(hass, ws_designs)
+    websocket_api.async_register_command(hass, ws_design_set)
+    websocket_api.async_register_command(hass, ws_design_delete)
     await async_load_layout(hass)
+    await async_load_designs(hass)
     return True
 
 
@@ -77,6 +83,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             require_admin=False,
             config={"entry_id": entry.entry_id},
         )
+    # Brunner Studio: eigene Karten gestalten (nur Administratoren)
+    await panel_custom.async_register_panel(
+        hass,
+        webcomponent_name="brunner-studio",
+        frontend_url_path=STUDIO_URL_PATH,
+        module_url=SCRIPT_URL,
+        sidebar_title="Brunner Studio",
+        sidebar_icon="mdi:view-dashboard-edit",
+        require_admin=True,
+        config={"entry_id": entry.entry_id},
+    )
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     # Geraete hinzufuegen/aendern: Seitenleiste mit neuen Daten laden
     entry.async_on_unload(entry.add_update_listener(_async_reload))
@@ -91,8 +108,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Seitenleiste entfernen."""
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
-    if PANEL_URL_PATH in hass.data.get(frontend.DATA_PANELS, {}):
-        frontend.async_remove_panel(hass, PANEL_URL_PATH)
+    for path in (PANEL_URL_PATH, STUDIO_URL_PATH):
+        if path in hass.data.get(frontend.DATA_PANELS, {}):
+            frontend.async_remove_panel(hass, path)
     return True
 
 
@@ -293,3 +311,46 @@ async def ws_alarm_delete(
         connection.send_error(msg["id"], "not_found", str(err))
         return
     connection.send_result(msg["id"], {"ok": True})
+
+
+# ---------------------------------------------------------------- Brunner Studio
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/designs"})
+@callback
+def ws_designs(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Alle eigenen Karten (fuer die Darstellung, jeder Benutzer)."""
+    connection.send_result(msg["id"], get_designs(hass))
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/design_set", vol.Required("design"): dict})
+@websocket_api.async_response
+async def ws_design_set(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Eigene Karte anlegen oder aendern."""
+    try:
+        design = await async_save_design(hass, msg["design"])
+    except DesignError as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    connection.send_result(msg["id"], design)
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/design_delete", vol.Required("design_id"): str})
+@websocket_api.async_response
+async def ws_design_delete(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Eigene Karte loeschen."""
+    try:
+        await async_delete_design(hass, msg["design_id"])
+    except DesignError as err:
+        connection.send_error(msg["id"], "not_found", str(err))
+        return
+    connection.send_result(msg["id"], {"ok": True})
+

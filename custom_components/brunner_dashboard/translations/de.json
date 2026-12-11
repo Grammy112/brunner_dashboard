@@ -1,0 +1,503 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Brunner Dashboard",
+        "description": "Danach unter **Brunner Dashboard › Gerät hinzufügen** die Geräte anlegen (Heizzentrale, Hausenergie, Kaminofen, Kessel). Die Entitäten werden aus der Integration *Brunner Modbus* vorgeschlagen und lassen sich in jedem Feld ändern.",
+        "data": {
+          "panel": "Eigene Seite in der Seitenleiste",
+          "panel_title": "Titel in der Seitenleiste",
+          "panel_icon": "Symbol in der Seitenleiste",
+          "history_hours": "Verlauf in den Gerätesichten"
+        },
+        "data_description": {
+          "panel": "Zeigt alle Geräte mit Anlagenbild, Puffer, Heizkreisen, Kaminofen und Erträgen.",
+          "history_hours": "Zeitraum der Verlaufsdiagramme; 0 blendet sie aus."
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Das Brunner Dashboard ist bereits eingerichtet. Geräte fügst du dort über **Gerät hinzufügen** hinzu."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Brunner Dashboard",
+        "description": "Danach unter **Brunner Dashboard › Gerät hinzufügen** die Geräte anlegen (Heizzentrale, Hausenergie, Kaminofen, Kessel). Die Entitäten werden aus der Integration *Brunner Modbus* vorgeschlagen und lassen sich in jedem Feld ändern.",
+        "data": {
+          "panel": "Eigene Seite in der Seitenleiste",
+          "panel_title": "Titel in der Seitenleiste",
+          "panel_icon": "Symbol in der Seitenleiste",
+          "history_hours": "Verlauf in den Gerätesichten"
+        },
+        "data_description": {
+          "panel": "Zeigt alle Geräte mit Anlagenbild, Puffer, Heizkreisen, Kaminofen und Erträgen.",
+          "history_hours": "Zeitraum der Verlaufsdiagramme; 0 blendet sie aus."
+        }
+      }
+    }
+  },
+  "config_subentries": {
+    "device": {
+      "entry_type": "Gerät",
+      "initiate_flow": {
+        "user": "Gerät hinzufügen",
+        "reconfigure": "Zuordnung ändern"
+      },
+      "step": {
+        "user": {
+          "title": "Welches Gerät?",
+          "description": "Für jedes Gerät entsteht eine eigene Sicht im Dashboard.",
+          "data": {
+            "type": "Gerätetyp"
+          }
+        },
+        "source": {
+          "title": "Vorbelegung",
+          "description": "Aus welchem Gerät der Integration *Brunner Modbus* sollen die Entitäten vorgeschlagen werden?",
+          "data": {
+            "group": "Gerät in Brunner Modbus"
+          }
+        },
+        "roles_bhz": {
+          "title": "Heizzentrale BHZ 3.0",
+          "description": "{prefilled} von {total} Feldern wurden aus *Brunner Modbus* vorgeschlagen (Quelle: {source}). Leere Felder bleiben im Dashboard ausgeblendet. Statt der Brunner-Entitäten kannst du jede andere Entität wählen, z. B. einen eigenen Temperaturfühler.",
+          "data": {
+            "name": "Name im Dashboard"
+          },
+          "sections": {
+            "allgemein": {
+              "name": "Allgemein",
+              "data": {
+                "aussen": "Außentemperatur",
+                "kessel": "Kessel Wasser",
+                "druck": "Anlagendruck",
+                "zaehler_leistung": "Gesamtleistung Zähler"
+              }
+            },
+            "puffer": {
+              "name": "Pufferspeicher",
+              "data": {
+                "puffer_oben": "Puffer oben",
+                "puffer_mitte": "Puffer mitte",
+                "puffer_unten": "Puffer unten"
+              }
+            },
+            "heizkreis1": {
+              "name": "Heizkreis 1",
+              "data": {
+                "hk1_vl": "Vorlauf IST",
+                "hk1_soll": "Vorlauf SOLL",
+                "hk1_rl": "Rücklauf",
+                "hk1_pumpe": "Pumpe",
+                "hk1_ein": "Heizkreis ein/aus",
+                "hk1_shift": "Wärmer/Kälter",
+                "hk1_sommer": "Sommer ab",
+                "hk1_leistung": "Aktuelle Leistung"
+              }
+            },
+            "heizkreis2": {
+              "name": "Heizkreis 2",
+              "data": {
+                "hk2_vl": "Vorlauf IST",
+                "hk2_soll": "Vorlauf SOLL",
+                "hk2_rl": "Rücklauf",
+                "hk2_pumpe": "Pumpe",
+                "hk2_ein": "Heizkreis ein/aus",
+                "hk2_shift": "Wärmer/Kälter",
+                "hk2_sommer": "Sommer ab",
+                "hk2_leistung": "Aktuelle Leistung"
+              }
+            },
+            "warmwasser": {
+              "name": "Warmwasser",
+              "data": {
+                "ww_vl": "Vorlauf",
+                "ww_rl": "Rücklauf",
+                "ww_zirk": "Zirkulation Temperatur",
+                "ww_pumpe": "Pumpe Zirkulation",
+                "ww_taster": "Taster Zirkulation",
+                "ww_leistung": "Aktuelle Leistung"
+              }
+            },
+            "erzeuger": {
+              "name": "Wärmeerzeuger & Solar",
+              "data": {
+                "ko_leistung": "Kachelofenkreis Leistung",
+                "ko_rl": "Rücklauf Ofen",
+                "we1_leistung": "Wärmeerzeuger 1 Leistung",
+                "we1_vl": "Wärmeerzeuger 1 Vorlauf",
+                "we1_rl": "Wärmeerzeuger 1 Rücklauf",
+                "we1_kessel": "Wärmeerzeuger 1 Kessel",
+                "solar_koll": "Solar Kollektor",
+                "solar_leistung": "Solar Leistung",
+                "solar_vl": "Solar primär Vorlauf",
+                "solar_rl": "Solar sekundär Rücklauf"
+              }
+            },
+            "pv_wp": {
+              "name": "Wärmepumpe & PV",
+              "data": {
+                "wp_cop": "Wärmepumpe COP",
+                "wp_inverter": "Wärmepumpe Verbrauch Inverter",
+                "wp_anf": "Anforderung Wärmepumpe über PV",
+                "heizstab": "Leistung Heizstab",
+                "pv_sperre": "Sperrkontakt PV extern"
+              }
+            },
+            "ertraege": {
+              "name": "Erträge & Verbräuche",
+              "data": {
+                "ko_heute": "Kachelofenkreis heute",
+                "ko_gestern": "Kachelofenkreis gestern",
+                "ko_tage5": "Kachelofenkreis letzte 5 Tage",
+                "ko_wochen4": "Kachelofenkreis letzte 4 Wochen",
+                "ko_monate6": "Kachelofenkreis letzte 6 Monate",
+                "ko_jahr": "Kachelofenkreis aktuelles Jahr",
+                "we1_heute": "Wärmeerzeuger 1 heute",
+                "we1_gestern": "Wärmeerzeuger 1 gestern",
+                "we1_tage5": "Wärmeerzeuger 1 letzte 5 Tage",
+                "we1_wochen4": "Wärmeerzeuger 1 letzte 4 Wochen",
+                "we1_monate6": "Wärmeerzeuger 1 letzte 6 Monate",
+                "we1_jahr": "Wärmeerzeuger 1 aktuelles Jahr",
+                "solar_heute": "Solar heute",
+                "solar_gestern": "Solar gestern",
+                "solar_tage5": "Solar letzte 5 Tage",
+                "solar_wochen4": "Solar letzte 4 Wochen",
+                "solar_monate6": "Solar letzte 6 Monate",
+                "solar_jahr": "Solar aktuelles Jahr",
+                "pv_heute": "PV → Puffer heute",
+                "pv_gestern": "PV → Puffer gestern",
+                "pv_tage5": "PV → Puffer letzte 5 Tage",
+                "pv_wochen4": "PV → Puffer letzte 4 Wochen",
+                "pv_monate6": "PV → Puffer letzte 6 Monate",
+                "pv_jahr": "PV → Puffer aktuelles Jahr",
+                "hk1_heute": "Heizkreis 1 heute",
+                "hk1_gestern": "Heizkreis 1 gestern",
+                "hk1_tage5": "Heizkreis 1 letzte 5 Tage",
+                "hk1_wochen4": "Heizkreis 1 letzte 4 Wochen",
+                "hk1_monate6": "Heizkreis 1 letzte 6 Monate",
+                "hk1_jahr": "Heizkreis 1 aktuelles Jahr",
+                "hk2_heute": "Heizkreis 2 heute",
+                "hk2_gestern": "Heizkreis 2 gestern",
+                "hk2_tage5": "Heizkreis 2 letzte 5 Tage",
+                "hk2_wochen4": "Heizkreis 2 letzte 4 Wochen",
+                "hk2_monate6": "Heizkreis 2 letzte 6 Monate",
+                "hk2_jahr": "Heizkreis 2 aktuelles Jahr",
+                "ww_heute": "Warmwasser heute",
+                "ww_gestern": "Warmwasser gestern",
+                "ww_tage5": "Warmwasser letzte 5 Tage",
+                "ww_wochen4": "Warmwasser letzte 4 Wochen",
+                "ww_monate6": "Warmwasser letzte 6 Monate",
+                "ww_jahr": "Warmwasser aktuelles Jahr"
+              }
+            },
+            "weitere": {
+              "name": "Weitere Entitäten",
+              "description": "Erscheinen in der Gerätesicht als eigene Karte „Weitere Werte“.",
+              "data": {
+                "extra": "Entitäten"
+              }
+            }
+          }
+        },
+        "roles_bsh": {
+          "title": "Hausenergie (BSH)",
+          "description": "{prefilled} von {total} Feldern wurden aus *Brunner Modbus* vorgeschlagen (Quelle: {source}). Leere Felder bleiben im Dashboard ausgeblendet. Statt der Brunner-Entitäten kannst du jede andere Entität wählen, z. B. einen eigenen Temperaturfühler.",
+          "data": {
+            "name": "Name im Dashboard"
+          },
+          "sections": {
+            "haus": {
+              "name": "Hausverbrauch",
+              "data": {
+                "haus": "Verbrauch Haushalt",
+                "haus_rest": "Verbrauch ohne WP, E-Stab, E-Auto",
+                "haus_heute": "Verbrauch heute",
+                "haus_gestern": "Verbrauch gestern",
+                "haus_5t": "Verbrauch 5 Tage"
+              }
+            },
+            "netz_pv": {
+              "name": "Netz & Photovoltaik",
+              "data": {
+                "netz": "Leistung Netz",
+                "netz_heute": "Netz-Bezug heute",
+                "netz_gestern": "Netz-Bezug gestern",
+                "pv": "Leistung PV",
+                "pv_heute": "PV heute",
+                "pv_gestern": "PV gestern",
+                "wr": "Wechselrichter Leistung",
+                "wr_heute": "Wechselrichter heute"
+              }
+            },
+            "verbraucher": {
+              "name": "Große Verbraucher",
+              "data": {
+                "wp_netz": "Wärmepumpe Leistung Netz",
+                "wp_pv": "Wärmepumpe Leistung PV",
+                "wp_netz_heute": "Wärmepumpe Netz heute",
+                "wp_pv_heute": "Wärmepumpe PV heute",
+                "estab_netz": "E-Stab Leistung Netz",
+                "estab_pv": "E-Stab Leistung PV",
+                "estab_netz_heute": "E-Stab Netz heute",
+                "estab_pv_heute": "E-Stab PV heute",
+                "auto_netz": "E-Auto Leistung Netz",
+                "auto_pv": "E-Auto Leistung PV",
+                "auto_netz_heute": "E-Auto Netz heute",
+                "auto_pv_heute": "E-Auto PV heute"
+              }
+            },
+            "weitere": {
+              "name": "Weitere Entitäten",
+              "description": "Erscheinen in der Gerätesicht als eigene Karte „Weitere Werte“.",
+              "data": {
+                "extra": "Entitäten"
+              }
+            }
+          }
+        },
+        "roles_eos": {
+          "title": "Kaminofen (EOS)",
+          "description": "{prefilled} von {total} Feldern wurden aus *Brunner Modbus* vorgeschlagen (Quelle: {source}). Leere Felder bleiben im Dashboard ausgeblendet. Statt der Brunner-Entitäten kannst du jede andere Entität wählen, z. B. einen eigenen Temperaturfühler.",
+          "data": {
+            "name": "Name im Dashboard"
+          },
+          "sections": {
+            "ofen": {
+              "name": "Kaminofen",
+              "data": {
+                "brennraum": "Temperatur Brennraum",
+                "schornstein": "Temperatur Schornstein",
+                "kessel": "Temperatur Kessel Wasser",
+                "stufe": "Betriebsstufe",
+                "tuer": "Türkontakt",
+                "batterie": "Batterie"
+              }
+            },
+            "statistik": {
+              "name": "Abbrände & Kachelofenkreis",
+              "data": {
+                "abbraende": "Anzahl der Abbrände",
+                "nachlegen": "Anzahl der Nachlegevorgänge",
+                "anheizfehler": "Anzahl der Anheizfehler",
+                "heizfehler": "Anzahl der Heizfehler",
+                "ko_leistung": "Kachelofenkreis Leistung",
+                "ko_heute": "Kachelofenkreis heute"
+              }
+            },
+            "sensoren": {
+              "name": "Weitere Fühler",
+              "data": {
+                "t4": "EOS Sensor T4",
+                "t5": "EOS Sensor T5",
+                "t6": "EOS Sensor T6",
+                "t7": "EOS Sensor T7"
+              }
+            },
+            "weitere": {
+              "name": "Weitere Entitäten",
+              "description": "Erscheinen in der Gerätesicht als eigene Karte „Weitere Werte“.",
+              "data": {
+                "extra": "Entitäten"
+              }
+            }
+          }
+        },
+        "roles_kessel": {
+          "title": "Kessel (Pellet/Scheitholz)",
+          "description": "{prefilled} von {total} Feldern wurden aus *Brunner Modbus* vorgeschlagen (Quelle: {source}). Leere Felder bleiben im Dashboard ausgeblendet. Statt der Brunner-Entitäten kannst du jede andere Entität wählen, z. B. einen eigenen Temperaturfühler.",
+          "data": {
+            "name": "Name im Dashboard"
+          },
+          "sections": {
+            "kessel": {
+              "name": "Kessel & Puffer",
+              "data": {
+                "brennraum": "Brennraum",
+                "puffer_oben": "Puffer oben",
+                "puffer_mitte": "Puffer mitte",
+                "puffer_unten": "Puffer unten",
+                "ww": "Warmwasserspeicher",
+                "ww_soll": "Solltemperatur WW-Speicher",
+                "aussen": "Außentemperatur"
+              }
+            },
+            "heizkreise": {
+              "name": "Heizkreise",
+              "data": {
+                "hk1_vl": "Heizkreis 1 Vorlauf",
+                "hk1_ein": "Heizkreis 1 ein/aus",
+                "hk1_shift": "Heizkreis 1 wärmer/kälter",
+                "hk2_vl": "Heizkreis 2 Vorlauf",
+                "hk2_ein": "Heizkreis 2 ein/aus",
+                "hk2_shift": "Heizkreis 2 wärmer/kälter",
+                "hk1_pumpe": "Heizkreis 1 Pumpe",
+                "hk2_pumpe": "Heizkreis 2 Pumpe",
+                "ww_pumpe": "Warmwasser Pumpe"
+              }
+            },
+            "pellets": {
+              "name": "Pelletverbrauch",
+              "data": {
+                "pellets_heute": "Pellets heute",
+                "pellets_gestern": "Pellets gestern",
+                "pellets_tage5": "Pellets letzte 5 Tage",
+                "pellets_wochen4": "Pellets letzte 4 Wochen",
+                "pellets_monate6": "Pellets letzte 6 Monate",
+                "pellets_jahr": "Pellets aktuelles Jahr"
+              }
+            },
+            "silo": {
+              "name": "Pelletlager",
+              "description": "Der Energiemanager meldet keinen Füllstand. Das Dashboard zählt ab der letzten Befüllung den Verbrauch mit (Sensor „Pelletlager“). Nach dem Befüllen in der Karte Pelletlager „Nachgefüllt“ antippen – wie die Eingabe „Einfüllmenge“ am Kesseldisplay.\n\n**Tipp:** Bequemer geht es im Brunner-Dashboard: Auf der Karte *Pelletlager* öffnet das Zahnrad einen eigenen Dialog zum Korrigieren und Anpassen – mit Live-Berechnung, Vorschau und den Knöpfen Zurück und Abbrechen.",
+              "data": {
+                "silo_typ": "Bauform",
+                "silo_warn": "Warnen ab"
+              },
+              "data_description": {
+                "silo_typ": "Nach **Weiter** fragt der nächste Schritt die Größe des Maulwurftanks bzw. Raummaße und Schrägböden des Kellerlagers ab.",
+                "silo_warn": "Unter diesem Füllstand wird das Lager rot markiert."
+              }
+            },
+            "weitere": {
+              "name": "Weitere Entitäten",
+              "description": "Erscheinen in der Gerätesicht als eigene Karte „Weitere Werte“.",
+              "data": {
+                "extra": "Entitäten"
+              }
+            }
+          }
+        },
+        "silo_tank": {
+          "title": "Maulwurftank",
+          "description": "Größe laut Typenschild bzw. Brunner-Datenblatt antippen. Das Fassungsvermögen ergibt sich daraus.\n\n**Tipp:** Bequemer geht es im Brunner-Dashboard: Auf der Karte *Pelletlager* öffnet das Zahnrad einen eigenen Dialog zum Korrigieren und Anpassen – mit Live-Berechnung, Vorschau und den Knöpfen Zurück und Abbrechen."
+        },
+        "silo_keller": {
+          "title": "Kellerlager mit Pellet-Maulwurf",
+          "description": "Innenmaße des Lagerraums. **Länge** ist die Wand von links nach rechts, **Breite** die Tiefe von vorne nach hinten. Der Maulwurf hängt an der Decke; Brunner empfiehlt {free} cm Freiraum darüber.\n\n**Tipp:** Bequemer geht es im Brunner-Dashboard: Auf der Karte *Pelletlager* öffnet das Zahnrad einen eigenen Dialog zum Korrigieren und Anpassen – mit Live-Berechnung, Vorschau und den Knöpfen Zurück und Abbrechen.",
+          "data": {
+            "laenge_cm": "Länge (links ↔ rechts)",
+            "breite_cm": "Breite (vorne ↔ hinten)",
+            "hoehe_cm": "Raumhöhe",
+            "fuellhoehe_cm": "Max. Füllhöhe",
+            "schraegen_seiten": "Schrägböden an",
+            "schraege_cm": "Schräge: Breite am Boden",
+            "neigung": "Neigung der Schrägen",
+            "schuettdichte": "Schüttdichte"
+          },
+          "data_description": {
+            "fuellhoehe_cm": "Bis zu dieser Höhe wird befüllt. Leer lassen = Raumhöhe − 30 cm.",
+            "schraegen_seiten": "Brunner empfiehlt Schrägen bei Seiten über 2,5 m, damit der Maulwurf die Ecken leert.",
+            "schraege_cm": "Wie weit die Schräge waagrecht in den Raum ragt.",
+            "schuettdichte": "Holzpellets nach ENplus: etwa 600–700 kg/m³, üblich 650."
+          }
+        },
+        "silo_keller_kg": {
+          "title": "Fassungsvermögen",
+          "description": "**Berechnet**\n\n- Raum: {laenge} m × {breite} m × {fuell} m Füllhöhe = {raum} m³\n- Schrägen ({seiten}, {schraege_h} cm hoch): − {schraegen} m³\n- Nutzbar: **{volumen} m³** × {dichte} kg/m³ = **{kg} kg**\n\nWie soll es weitergehen?"
+        },
+        "keller_manual": {
+          "title": "Fassungsvermögen von Hand",
+          "description": "Berechnet wurden {kg} kg. Trage hier den Wert ein, der wirklich hineinpasst, z. B. nach einer vollen Lieferung.",
+          "data": {
+            "silo_kg": "Fassungsvermögen"
+          }
+        }
+      },
+      "error": {
+        "already_configured": "Dieses Gerät ist bereits angelegt.",
+        "fill_too_high": "Die Füllhöhe ist höher als der Raum."
+      },
+      "abort": {
+        "already_configured": "Dieses Gerät ist bereits angelegt.",
+        "reconfigure_successful": "Die Zuordnung wurde gespeichert.",
+        "cancelled": "Abgebrochen – es wurde nichts gespeichert."
+      }
+    }
+  },
+  "selector": {
+    "device_type": {
+      "options": {
+        "bhz": "Heizzentrale BHZ 3.0",
+        "bsh": "Hausenergie (BSH)",
+        "eos": "Kaminofen (EOS)",
+        "kessel": "Kessel (Pellet/Scheitholz)"
+      }
+    },
+    "silo_type": {
+      "options": {
+        "keins": "Kein Lager anzeigen",
+        "maulwurftank": "Maulwurftank (Gewebetank im Stahlgestell) – Größe im nächsten Schritt",
+        "keller": "Kellerlager mit Pellet-Maulwurf – Maße und Schrägen im nächsten Schritt"
+      }
+    },
+    "keller_sides": {
+      "options": {
+        "links": "Links",
+        "rechts": "Rechts",
+        "vorne": "Vorne",
+        "hinten": "Hinten"
+      }
+    }
+  },
+  "services": {
+    "pellets_nachgefuellt": {
+      "name": "Pellets nachgefüllt",
+      "description": "Trägt eine Befüllung des Pelletlagers ein; die Menge kommt zum aktuellen Bestand dazu.",
+      "fields": {
+        "menge": {
+          "name": "Menge",
+          "description": "Gelieferte Pellets in kg."
+        },
+        "datum": {
+          "name": "Lieferdatum",
+          "description": "Tag der Lieferung; leer = heute."
+        },
+        "kosten": {
+          "name": "Gesamtkosten",
+          "description": "Rechnungsbetrag brutto in € inklusive aller Nebenkosten."
+        },
+        "preis_pro_t": {
+          "name": "Preis pro Tonne",
+          "description": "Pelletpreis in €/t."
+        },
+        "einblaspauschale": {
+          "name": "Einblaspauschale",
+          "description": "Pauschale für das Einblasen in €."
+        },
+        "nebenkosten": {
+          "name": "Weitere Nebenkosten",
+          "description": "z. B. Kleinmengen- oder Schlauchzuschlag in €."
+        },
+        "mwst_satz": {
+          "name": "Mehrwertsteuer",
+          "description": "Steuersatz in %."
+        },
+        "preise_brutto": {
+          "name": "Preise inklusive Steuer",
+          "description": "An: Preis und Pauschalen sind Bruttopreise."
+        }
+      }
+    },
+    "pellets_bestand": {
+      "name": "Pelletbestand korrigieren",
+      "description": "Setzt den Bestand im Lager auf einen Wert, z. B. nach einer Sichtprüfung.",
+      "fields": {
+        "bestand": {
+          "name": "Bestand",
+          "description": "Pellets im Lager in kg."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "refill_over_capacity": {
+      "message": "Das Lager würde überfüllt: {menge} kg passen nicht hinein, frei sind nur noch {frei} kg (Fassungsvermögen {kapazitaet} kg). Stimmt das Fassungsvermögen nicht, im Dashboard unter „Lager einrichten“ anpassen."
+    },
+    "stock_over_capacity": {
+      "message": "Bestand {bestand} kg ist mehr als das Fassungsvermögen von {kapazitaet} kg. Stimmt das Fassungsvermögen nicht, im Dashboard unter „Lager einrichten“ anpassen."
+    }
+  }
+}

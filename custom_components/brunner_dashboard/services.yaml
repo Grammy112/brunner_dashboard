@@ -1,0 +1,85 @@
+pellets_nachgefuellt:
+  target:
+    entity:
+      integration: brunner_dashboard
+      domain: sensor
+  fields:
+    menge:
+      required: true
+      example: 3000
+      selector:
+        number:
+          min: 0
+          max: 50000
+          step: 10
+          unit_of_measurement: kg
+          mode: box
+    datum:
+      example: "2026-12-04"
+      selector:
+        date:
+    kosten:
+      example: 1250
+      selector:
+        number:
+          min: 0
+          max: 1000000
+          step: 0.01
+          unit_of_measurement: "€"
+          mode: box
+    preis_pro_t:
+      example: 380
+      selector:
+        number:
+          min: 0
+          max: 100000
+          step: 0.01
+          unit_of_measurement: "€/t"
+          mode: box
+    einblaspauschale:
+      example: 45
+      selector:
+        number:
+          min: 0
+          max: 100000
+          step: 0.01
+          unit_of_measurement: "€"
+          mode: box
+    nebenkosten:
+      example: 0
+      selector:
+        number:
+          min: 0
+          max: 100000
+          step: 0.01
+          unit_of_measurement: "€"
+          mode: box
+    mwst_satz:
+      example: 19
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          unit_of_measurement: "%"
+          mode: box
+    preise_brutto:
+      example: true
+      selector:
+        boolean:
+pellets_bestand:
+  target:
+    entity:
+      integration: brunner_dashboard
+      domain: sensor
+  fields:
+    bestand:
+      required: true
+      example: 4200
+      selector:
+        number:
+          min: 0
+          max: 50000
+          step: 10
+          unit_of_measurement: kg
+          mode: box

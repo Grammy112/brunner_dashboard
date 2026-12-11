@@ -1,0 +1,503 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Brunner Dashboard",
+        "description": "Then add your devices under **Brunner Dashboard › Add device** (heating centre, home energy, stove, boiler). Entities are suggested from the *Brunner Modbus* integration and can be changed in every field.",
+        "data": {
+          "panel": "Own page in the sidebar",
+          "panel_title": "Sidebar title",
+          "panel_icon": "Sidebar icon",
+          "history_hours": "History in device views"
+        },
+        "data_description": {
+          "panel": "Shows all devices with system diagram, buffer, heating circuits, stove and yields.",
+          "history_hours": "Time span of the history graphs; 0 hides them."
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Brunner Dashboard is already set up. Add devices there with **Add device**."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Brunner Dashboard",
+        "description": "Then add your devices under **Brunner Dashboard › Add device** (heating centre, home energy, stove, boiler). Entities are suggested from the *Brunner Modbus* integration and can be changed in every field.",
+        "data": {
+          "panel": "Own page in the sidebar",
+          "panel_title": "Sidebar title",
+          "panel_icon": "Sidebar icon",
+          "history_hours": "History in device views"
+        },
+        "data_description": {
+          "panel": "Shows all devices with system diagram, buffer, heating circuits, stove and yields.",
+          "history_hours": "Time span of the history graphs; 0 hides them."
+        }
+      }
+    }
+  },
+  "config_subentries": {
+    "device": {
+      "entry_type": "Device",
+      "initiate_flow": {
+        "user": "Add device",
+        "reconfigure": "Change assignment"
+      },
+      "step": {
+        "user": {
+          "title": "Which device?",
+          "description": "Every device gets its own view in the dashboard.",
+          "data": {
+            "type": "Device type"
+          }
+        },
+        "source": {
+          "title": "Prefill",
+          "description": "Which device of the *Brunner Modbus* integration should the entities be suggested from?",
+          "data": {
+            "group": "Device in Brunner Modbus"
+          }
+        },
+        "roles_bhz": {
+          "title": "Heating centre BHZ 3.0",
+          "description": "{prefilled} of {total} fields were suggested from *Brunner Modbus* (source: {source}). Empty fields stay hidden in the dashboard. You can pick any other entity instead, e.g. your own temperature sensor.",
+          "data": {
+            "name": "Name in the dashboard"
+          },
+          "sections": {
+            "allgemein": {
+              "name": "General",
+              "data": {
+                "aussen": "Outdoor temperature",
+                "kessel": "Boiler water",
+                "druck": "System pressure",
+                "zaehler_leistung": "Meter total power"
+              }
+            },
+            "puffer": {
+              "name": "Buffer tank",
+              "data": {
+                "puffer_oben": "Buffer top",
+                "puffer_mitte": "Buffer middle",
+                "puffer_unten": "Buffer bottom"
+              }
+            },
+            "heizkreis1": {
+              "name": "Heating circuit 1",
+              "data": {
+                "hk1_vl": "Flow actual",
+                "hk1_soll": "Flow target",
+                "hk1_rl": "Return",
+                "hk1_pumpe": "Pump",
+                "hk1_ein": "Circuit on/off",
+                "hk1_shift": "Warmer/colder",
+                "hk1_sommer": "Summer from",
+                "hk1_leistung": "Current power"
+              }
+            },
+            "heizkreis2": {
+              "name": "Heating circuit 2",
+              "data": {
+                "hk2_vl": "Flow actual",
+                "hk2_soll": "Flow target",
+                "hk2_rl": "Return",
+                "hk2_pumpe": "Pump",
+                "hk2_ein": "Circuit on/off",
+                "hk2_shift": "Warmer/colder",
+                "hk2_sommer": "Summer from",
+                "hk2_leistung": "Current power"
+              }
+            },
+            "warmwasser": {
+              "name": "Hot water",
+              "data": {
+                "ww_vl": "Flow",
+                "ww_rl": "Return",
+                "ww_zirk": "Circulation temperature",
+                "ww_pumpe": "Circulation pump",
+                "ww_taster": "Circulation button",
+                "ww_leistung": "Current power"
+              }
+            },
+            "erzeuger": {
+              "name": "Heat generators & solar",
+              "data": {
+                "ko_leistung": "Stove circuit power",
+                "ko_rl": "Stove return",
+                "we1_leistung": "Heat generator 1 power",
+                "we1_vl": "Heat generator 1 flow",
+                "we1_rl": "Heat generator 1 return",
+                "we1_kessel": "Heat generator 1 boiler",
+                "solar_koll": "Solar collector",
+                "solar_leistung": "Solar power",
+                "solar_vl": "Solar primary flow",
+                "solar_rl": "Solar secondary return"
+              }
+            },
+            "pv_wp": {
+              "name": "Heat pump & PV",
+              "data": {
+                "wp_cop": "Heat pump COP",
+                "wp_inverter": "Heat pump inverter",
+                "wp_anf": "Heat pump request via PV",
+                "heizstab": "Heating rod power",
+                "pv_sperre": "PV lock contact"
+              }
+            },
+            "ertraege": {
+              "name": "Yields & consumption",
+              "data": {
+                "ko_heute": "Stove circuit today",
+                "ko_gestern": "Stove circuit yesterday",
+                "ko_tage5": "Stove circuit last 5 days",
+                "ko_wochen4": "Stove circuit last 4 weeks",
+                "ko_monate6": "Stove circuit last 6 months",
+                "ko_jahr": "Stove circuit current year",
+                "we1_heute": "Heat generator 1 today",
+                "we1_gestern": "Heat generator 1 yesterday",
+                "we1_tage5": "Heat generator 1 last 5 days",
+                "we1_wochen4": "Heat generator 1 last 4 weeks",
+                "we1_monate6": "Heat generator 1 last 6 months",
+                "we1_jahr": "Heat generator 1 current year",
+                "solar_heute": "Solar thermal today",
+                "solar_gestern": "Solar thermal yesterday",
+                "solar_tage5": "Solar thermal last 5 days",
+                "solar_wochen4": "Solar thermal last 4 weeks",
+                "solar_monate6": "Solar thermal last 6 months",
+                "solar_jahr": "Solar thermal current year",
+                "pv_heute": "PV → buffer today",
+                "pv_gestern": "PV → buffer yesterday",
+                "pv_tage5": "PV → buffer last 5 days",
+                "pv_wochen4": "PV → buffer last 4 weeks",
+                "pv_monate6": "PV → buffer last 6 months",
+                "pv_jahr": "PV → buffer current year",
+                "hk1_heute": "Heating circuit 1 today",
+                "hk1_gestern": "Heating circuit 1 yesterday",
+                "hk1_tage5": "Heating circuit 1 last 5 days",
+                "hk1_wochen4": "Heating circuit 1 last 4 weeks",
+                "hk1_monate6": "Heating circuit 1 last 6 months",
+                "hk1_jahr": "Heating circuit 1 current year",
+                "hk2_heute": "Heating circuit 2 today",
+                "hk2_gestern": "Heating circuit 2 yesterday",
+                "hk2_tage5": "Heating circuit 2 last 5 days",
+                "hk2_wochen4": "Heating circuit 2 last 4 weeks",
+                "hk2_monate6": "Heating circuit 2 last 6 months",
+                "hk2_jahr": "Heating circuit 2 current year",
+                "ww_heute": "Hot water today",
+                "ww_gestern": "Hot water yesterday",
+                "ww_tage5": "Hot water last 5 days",
+                "ww_wochen4": "Hot water last 4 weeks",
+                "ww_monate6": "Hot water last 6 months",
+                "ww_jahr": "Hot water current year"
+              }
+            },
+            "weitere": {
+              "name": "Further entities",
+              "description": "Shown in the device view as a separate card \"Further values\".",
+              "data": {
+                "extra": "Entities"
+              }
+            }
+          }
+        },
+        "roles_bsh": {
+          "title": "Home energy (BSH)",
+          "description": "{prefilled} of {total} fields were suggested from *Brunner Modbus* (source: {source}). Empty fields stay hidden in the dashboard. You can pick any other entity instead, e.g. your own temperature sensor.",
+          "data": {
+            "name": "Name in the dashboard"
+          },
+          "sections": {
+            "haus": {
+              "name": "Household",
+              "data": {
+                "haus": "Household power",
+                "haus_rest": "Power without HP, rod, EV",
+                "haus_heute": "Consumption today",
+                "haus_gestern": "Consumption yesterday",
+                "haus_5t": "Consumption 5 days"
+              }
+            },
+            "netz_pv": {
+              "name": "Grid & PV",
+              "data": {
+                "netz": "Grid power",
+                "netz_heute": "Grid import today",
+                "netz_gestern": "Grid import yesterday",
+                "pv": "PV power",
+                "pv_heute": "PV today",
+                "pv_gestern": "PV yesterday",
+                "wr": "Inverter power",
+                "wr_heute": "Inverter today"
+              }
+            },
+            "verbraucher": {
+              "name": "Large consumers",
+              "data": {
+                "wp_netz": "Heat pump grid power",
+                "wp_pv": "Heat pump PV power",
+                "wp_netz_heute": "Heat pump grid today",
+                "wp_pv_heute": "Heat pump PV today",
+                "estab_netz": "Heating rod grid power",
+                "estab_pv": "Heating rod PV power",
+                "estab_netz_heute": "Heating rod grid today",
+                "estab_pv_heute": "Heating rod PV today",
+                "auto_netz": "EV grid power",
+                "auto_pv": "EV PV power",
+                "auto_netz_heute": "EV grid today",
+                "auto_pv_heute": "EV PV today"
+              }
+            },
+            "weitere": {
+              "name": "Further entities",
+              "description": "Shown in the device view as a separate card \"Further values\".",
+              "data": {
+                "extra": "Entities"
+              }
+            }
+          }
+        },
+        "roles_eos": {
+          "title": "Stove (EOS)",
+          "description": "{prefilled} of {total} fields were suggested from *Brunner Modbus* (source: {source}). Empty fields stay hidden in the dashboard. You can pick any other entity instead, e.g. your own temperature sensor.",
+          "data": {
+            "name": "Name in the dashboard"
+          },
+          "sections": {
+            "ofen": {
+              "name": "Stove",
+              "data": {
+                "brennraum": "Combustion chamber",
+                "schornstein": "Chimney",
+                "kessel": "Boiler water",
+                "stufe": "Operating stage",
+                "tuer": "Door contact",
+                "batterie": "Battery"
+              }
+            },
+            "statistik": {
+              "name": "Burns & stove circuit",
+              "data": {
+                "abbraende": "Number of burns",
+                "nachlegen": "Number of refills",
+                "anheizfehler": "Ignition errors",
+                "heizfehler": "Heating errors",
+                "ko_leistung": "Stove circuit power",
+                "ko_heute": "Stove circuit today"
+              }
+            },
+            "sensoren": {
+              "name": "Further sensors",
+              "data": {
+                "t4": "EOS sensor T4",
+                "t5": "EOS sensor T5",
+                "t6": "EOS sensor T6",
+                "t7": "EOS sensor T7"
+              }
+            },
+            "weitere": {
+              "name": "Further entities",
+              "description": "Shown in the device view as a separate card \"Further values\".",
+              "data": {
+                "extra": "Entities"
+              }
+            }
+          }
+        },
+        "roles_kessel": {
+          "title": "Boiler (pellet/log)",
+          "description": "{prefilled} of {total} fields were suggested from *Brunner Modbus* (source: {source}). Empty fields stay hidden in the dashboard. You can pick any other entity instead, e.g. your own temperature sensor.",
+          "data": {
+            "name": "Name in the dashboard"
+          },
+          "sections": {
+            "kessel": {
+              "name": "Boiler & buffer",
+              "data": {
+                "brennraum": "Combustion chamber",
+                "puffer_oben": "Buffer top",
+                "puffer_mitte": "Buffer middle",
+                "puffer_unten": "Buffer bottom",
+                "ww": "Hot water tank",
+                "ww_soll": "Hot water target",
+                "aussen": "Outdoor temperature"
+              }
+            },
+            "heizkreise": {
+              "name": "Heating circuits",
+              "data": {
+                "hk1_vl": "Circuit 1 flow",
+                "hk1_ein": "Circuit 1 on/off",
+                "hk1_shift": "Circuit 1 warmer/colder",
+                "hk2_vl": "Circuit 2 flow",
+                "hk2_ein": "Circuit 2 on/off",
+                "hk2_shift": "Circuit 2 warmer/colder",
+                "hk1_pumpe": "Circuit 1 pump",
+                "hk2_pumpe": "Circuit 2 pump",
+                "ww_pumpe": "Hot water pump"
+              }
+            },
+            "pellets": {
+              "name": "Pellet consumption",
+              "data": {
+                "pellets_heute": "Pellets today",
+                "pellets_gestern": "Pellets yesterday",
+                "pellets_tage5": "Pellets last 5 days",
+                "pellets_wochen4": "Pellets last 4 weeks",
+                "pellets_monate6": "Pellets last 6 months",
+                "pellets_jahr": "Pellets current year"
+              }
+            },
+            "silo": {
+              "name": "Pellet storage",
+              "description": "The energy manager doesn't report a fill level. The dashboard counts the consumption since the last refill (sensor \"Pellet storage\"). After a delivery tap \"Refilled\" in the pellet storage card.\n\n**Tip:** It is easier in the Brunner dashboard: on the *Pellet storage* card the gear opens a dialog to correct and adjust the storage – with live calculation, preview and Back/Cancel buttons.",
+              "data": {
+                "silo_typ": "Type",
+                "silo_warn": "Warn below"
+              },
+              "data_description": {
+                "silo_typ": "After **Next** the following step asks for the mole tank size or the cellar dimensions and sloped floors.",
+                "silo_warn": "Below this level the storage is marked red."
+              }
+            },
+            "weitere": {
+              "name": "Further entities",
+              "description": "Shown in the device view as a separate card \"Further values\".",
+              "data": {
+                "extra": "Entities"
+              }
+            }
+          }
+        },
+        "silo_tank": {
+          "title": "Mole tank",
+          "description": "Tap the size from the type plate or the Brunner data sheet. The capacity follows from it.\n\n**Tip:** It is easier in the Brunner dashboard: on the *Pellet storage* card the gear opens a dialog to correct and adjust the storage – with live calculation, preview and Back/Cancel buttons."
+        },
+        "silo_keller": {
+          "title": "Cellar store with pellet mole",
+          "description": "Inner dimensions of the storage room. **Length** is the wall from left to right, **width** the depth from front to back. The mole hangs from the ceiling; Brunner recommends {free} cm free space above.\n\n**Tip:** It is easier in the Brunner dashboard: on the *Pellet storage* card the gear opens a dialog to correct and adjust the storage – with live calculation, preview and Back/Cancel buttons.",
+          "data": {
+            "laenge_cm": "Length (left ↔ right)",
+            "breite_cm": "Width (front ↔ back)",
+            "hoehe_cm": "Room height",
+            "fuellhoehe_cm": "Max. fill height",
+            "schraegen_seiten": "Sloped floors at",
+            "schraege_cm": "Slope: width at floor",
+            "neigung": "Slope angle",
+            "schuettdichte": "Bulk density"
+          },
+          "data_description": {
+            "fuellhoehe_cm": "Filled up to this height. Leave empty = room height − 30 cm.",
+            "schraegen_seiten": "Brunner recommends slopes for sides over 2.5 m so the mole empties the corners.",
+            "schraege_cm": "How far the slope reaches horizontally into the room.",
+            "schuettdichte": "Wood pellets (ENplus): about 600–700 kg/m³, typically 650."
+          }
+        },
+        "silo_keller_kg": {
+          "title": "Capacity",
+          "description": "**Calculated**\n\n- Room: {laenge} m × {breite} m × {fuell} m fill height = {raum} m³\n- Slopes ({seiten}, {schraege_h} cm high): − {schraegen} m³\n- Usable: **{volumen} m³** × {dichte} kg/m³ = **{kg} kg**\n\nHow do you want to continue?"
+        },
+        "keller_manual": {
+          "title": "Capacity by hand",
+          "description": "The calculation gave {kg} kg. Enter what really fits, e.g. after a full delivery.",
+          "data": {
+            "silo_kg": "Capacity"
+          }
+        }
+      },
+      "error": {
+        "already_configured": "This device has already been added.",
+        "fill_too_high": "The fill height is higher than the room."
+      },
+      "abort": {
+        "already_configured": "This device has already been added.",
+        "reconfigure_successful": "The assignment has been saved.",
+        "cancelled": "Cancelled – nothing was saved."
+      }
+    }
+  },
+  "selector": {
+    "device_type": {
+      "options": {
+        "bhz": "Heating centre BHZ 3.0",
+        "bsh": "Home energy (BSH)",
+        "eos": "Stove (EOS)",
+        "kessel": "Boiler (pellet/log)"
+      }
+    },
+    "silo_type": {
+      "options": {
+        "keins": "Don't show storage",
+        "maulwurftank": "Mole tank (fabric tank in steel frame) – size in the next step",
+        "keller": "Cellar store with pellet mole – dimensions and slopes in the next step"
+      }
+    },
+    "keller_sides": {
+      "options": {
+        "links": "Left",
+        "rechts": "Right",
+        "vorne": "Front",
+        "hinten": "Back"
+      }
+    }
+  },
+  "services": {
+    "pellets_nachgefuellt": {
+      "name": "Pellets refilled",
+      "description": "Records a delivery; the amount is added to the current stock.",
+      "fields": {
+        "menge": {
+          "name": "Amount",
+          "description": "Delivered pellets in kg."
+        },
+        "datum": {
+          "name": "Delivery date",
+          "description": "Day of the delivery; empty = today."
+        },
+        "kosten": {
+          "name": "Total cost",
+          "description": "Invoice amount incl. tax and all extra charges in €."
+        },
+        "preis_pro_t": {
+          "name": "Price per tonne",
+          "description": "Pellet price in €/t."
+        },
+        "einblaspauschale": {
+          "name": "Blow-in fee",
+          "description": "Flat fee for blowing in the pellets in €."
+        },
+        "nebenkosten": {
+          "name": "Other charges",
+          "description": "e.g. small-quantity or hose surcharge in €."
+        },
+        "mwst_satz": {
+          "name": "VAT",
+          "description": "Tax rate in %."
+        },
+        "preise_brutto": {
+          "name": "Prices incl. tax",
+          "description": "On: price and fees are gross prices."
+        }
+      }
+    },
+    "pellets_bestand": {
+      "name": "Correct pellet stock",
+      "description": "Sets the stock to a value, e.g. after checking the storage.",
+      "fields": {
+        "bestand": {
+          "name": "Stock",
+          "description": "Pellets in storage in kg."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "refill_over_capacity": {
+      "message": "The storage would overflow: {menge} kg do not fit, only {frei} kg are free (capacity {kapazitaet} kg). If the capacity is wrong, change it under “Set up storage” in the dashboard."
+    },
+    "stock_over_capacity": {
+      "message": "Stock of {bestand} kg exceeds the capacity of {kapazitaet} kg. If the capacity is wrong, change it under “Set up storage” in the dashboard."
+    }
+  }
+}

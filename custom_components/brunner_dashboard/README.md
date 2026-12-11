@@ -81,6 +81,12 @@ in einem Gerät nur Karten mit Werten. Kommen Werte später dazu (oder fallen we
 Seite von selbst um. Im Expertenmodus lassen sich Geräte ohne Werte trotzdem einblenden
 (Strategie: `show_empty: true`).
 
+## Brunner Studio 1.15.1
+
+- Knopf „Speichern“ im hellen Design wieder sichtbar.
+- Neue Bausteine schlagen jeweils einen noch nicht verwendeten, passenden Brunner-Wert vor.
+- Bezeichnung automatisch kurz („Außen“ statt „Heizzentrale BHZ 3.0 Wetter (außen)“), solange nicht von Hand geändert.
+
 ## Brunner Studio: eigene Karten gestalten (ab 1.15.0)
 
 - Neuer Menüpunkt **Brunner Studio** in der Seitenleiste (nur Administratoren).

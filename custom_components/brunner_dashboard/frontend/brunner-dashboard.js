@@ -17,7 +17,7 @@
  * Strategie:            strategy: { type: custom:brunner, devices: [...], overview: true, history_hours: 24 }
  */
 
-const VERSION = "1.15.0";
+const VERSION = "1.15.1";
 
 /* ------------------------------------------------------------------ Daten */
 let _cfg = null;
@@ -4713,7 +4713,7 @@ const STUDIO_CSS = `
   .top .tb { color:inherit; }
   .tb:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
   .tb.pri { background: var(--primary-color); color: var(--text-primary-color, #fff); }
-  .top .tb.pri { background: color-mix(in srgb, currentColor 18%, transparent); }
+  .top .tb.pri { background: var(--primary-color); color: var(--text-primary-color, #fff); }
   .tb:disabled { opacity:.45; cursor:default; }
   .body { display:flex; flex-wrap:wrap; align-items:stretch; min-height:calc(100vh - 57px); }
   .nav { flex:1 1 200px; max-width:100%; background: var(--card-background-color); border-right:1px solid var(--divider-color); padding:4px 0; }
@@ -4831,6 +4831,14 @@ class BrunnerStudio extends HTMLElement {
 
   /* Entitaeten fuer die Auswahl: Brunner-Werte zuerst (Geraet › Wert), dann alle anderen */
   _entityOptions() {
+    const n = Object.keys(this._hass.states).length;
+    if (this._optsCache && this._optsCache.n === n) return this._optsCache.list;
+    const list = this._entityOptionsBuild();
+    this._optsCache = { n, list };
+    return list;
+  }
+
+  _entityOptionsBuild() {
     const de = this._de;
     const seen = new Set();
     const out = [];
@@ -4841,7 +4849,7 @@ class BrunnerStudio extends HTMLElement {
       for (const [role, eid] of Object.entries(dev.entities || {})) {
         if (seen.has(eid) || !stateOk(this._hass, eid)) continue;
         seen.add(eid);
-        out.push([eid, `${dev.name} › ${names[role] || this._hass.states[eid]?.attributes?.friendly_name || role}`]);
+        out.push([eid, `${dev.name} › ${names[role] || this._hass.states[eid]?.attributes?.friendly_name || role}`, names[role] || ""]);
       }
       for (const eid of dev.controls || []) {
         if (seen.has(eid) || !this._hass.states[eid]) continue;
@@ -4856,12 +4864,22 @@ class BrunnerStudio extends HTMLElement {
     return out;
   }
 
+  /* Vorschlag fuer einen neuen Baustein: passende Brunner-Entitaet, die in der Karte noch nicht vorkommt */
   _suggest(type) {
-    const opts = this._entityOptions();
+    const used = new Set(this._cur.blocks.map((b) => b.entity).filter(Boolean));
     const want = type === "switch" ? /^(switch|input_boolean)\./ : type === "step" ? /^(number|input_number)\./ : /^sensor\./;
-    const brunner = opts.filter(([e, l]) => want.test(e) && l.includes(" › "));
-    const pick = (type === "thermo" ? brunner.find(([e]) => this._hass.states[e]?.attributes?.unit_of_measurement === "°C") : null) || brunner[0];
-    return pick ? pick[0] : "";
+    const unit = (e) => this._hass.states[e]?.attributes?.unit_of_measurement;
+    const ok = (e) => !Number.isNaN(parseFloat(this._hass.states[e]?.state));
+    let list = this._entityOptions().filter(([e, l]) => want.test(e) && l.includes(" › "));
+    if (VALUE_KINDS.includes(type)) list = list.filter(([e]) => ok(e));
+    const free = list.filter(([e]) => !used.has(e));
+    const pref = type === "thermo" ? (e) => unit(e) === "°C" : type === "gauge" ? (e) => ["bar", "%", "kW"].includes(unit(e)) : type === "bar" ? (e) => ["kW", "W", "%", "kg"].includes(unit(e)) : () => true;
+    return (free.find(([e]) => pref(e)) || free[0] || list[0] || [""])[0];
+  }
+
+  /* kurze Bezeichnung: bei Brunner-Werten der Name des Werts ohne Geraet */
+  _autoLabel(eid) {
+    return this._entityOptions().find(([e]) => e === eid)?.[2] || "";
   }
 
   _newId() {
@@ -4936,6 +4954,9 @@ class BrunnerStudio extends HTMLElement {
         d.blocks.push(v === "text"
           ? { id, type: "text", text: de ? "Überschrift" : "Heading", size: "m", span: d.columns }
           : { id, type: v, entity: this._suggest(v), span: v === "switch" || v === "step" ? Math.min(2, d.columns) : 1 });
+        const nb = d.blocks[d.blocks.length - 1];
+        const lab = nb.entity && this._autoLabel(nb.entity);
+        if (lab) nb.label = lab;
         this._sel = id;
       });
     } else if (a === "kind") this._commit(() => { this._block.type = v; });
@@ -4985,6 +5006,12 @@ class BrunnerStudio extends HTMLElement {
       if (val !== undefined && Number.isNaN(val)) return;
     }
     if (k === "columns") val = Number(val);
+    // neue Entitaet: Bezeichnung mitziehen, solange sie nicht von Hand geaendert wurde
+    if (k === "entity" && done && !card && (!target.label || target.label === this._autoLabel(target.entity))) {
+      const lab = this._autoLabel(val);
+      if (lab) target.label = lab;
+      else delete target.label;
+    }
     if (val === undefined || val === "") delete target[k];
     else target[k] = val;
     if (k === "columns") for (const b of this._cur.blocks) b.span = Math.min(b.span || 1, val);
